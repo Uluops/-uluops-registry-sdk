@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.64.3] - 2026-11-26
+
+### Changed
+- **`@uluops/sdk-core` 0.20.0 → 0.21.0** (exact pin). No registry-sdk surface changes: 0.21.0 only adds the `@uluops/sdk-core/artifacts` subpath, which this package does not import (it reads `/config`, `/config/constants`, `/errors`, `/http` and the root's `RateLimitInfo` type). The pin moves so a consumer that takes sdk-core 0.21.0 for artifacts (`@uluops/core` 0.60.0, `@uluops/cli` 0.48.0) keeps ONE sdk-core in its tree: sdk-core's error guards (`isSdkApiError`) are `instanceof` checks, so a second copy would let an API error thrown here fail every guard the consumer applies.
+
 ## [0.64.2] - 2026-11-08
 
 ### Changed
