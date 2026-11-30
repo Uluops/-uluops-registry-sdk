@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.64.4] - 2026-11-30
+
+### Changed
+- **`@uluops/sdk-core` 0.21.0 → 0.22.0** (exact pin). No registry-sdk surface changes: 0.22.0 changes only `describeRegistryArtifact` in the `@uluops/sdk-core/artifacts` subpath (it now takes `org`, and its host defaults to `registry.uluops.ai` with a `ULUOPS_REGISTRY_HOST` override), and this package does not import that subpath. The pin moves so `@uluops/core` 0.60.1 and registry-api, which take sdk-core 0.22.0, keep ONE sdk-core in their tree (the `instanceof` guards, as for 0.64.3).
+
 ## [0.64.3] - 2026-11-26
 
 ### Changed
