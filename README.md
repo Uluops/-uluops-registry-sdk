@@ -386,6 +386,7 @@ authentication and transport errors remain intact. Legacy search does not negoti
 | `sortOrder` | `SortOrder` | 'asc' or 'desc' |
 | `limit` | `number` | Max results (default: 50, max: 200) |
 | `offset` | `number` | Pagination offset |
+| `include` | `ListDefinitionsInclude[]` | Derived per-row fields, off by default. Only value: `'epistemicNature'` (since 0.65.0; needs registry-api 2026-12-08). Any other value throws `ValidationError` before a request. |
 
 ```typescript
 const agents = await client.definitions.list({
@@ -428,6 +429,21 @@ still a real verdict. Surface it as a disclosure:
 if (item.analyzerStale) {
   console.info(`${item.name}: risk verdict predates the current analyzer — may be outdated`);
 }
+```
+
+**Epistemic nature** (since 0.65.0): with `include: ['epistemicNature']`, each **agent** row carries
+`epistemicNature: { verifiability?, determinism?, claim_type? } | null`, read by the registry from the
+agent's YAML (`agent.interface.epistemic_nature`) at request time. That replaces a `get` per agent
+when all you need is the nature. `null` means the YAML has no such block. A key appears only when
+its YAML value is a string, and the values are plain strings, not an enum, so a value added later
+does not fail the list. Without `include`, and on other row types, the field is absent. A registry
+older than 2026-12-08 refuses the parameter with a 400.
+
+```typescript
+const { definitions } = await client.definitions.list({
+  type: 'agent', status: 'published', limit: 200, include: ['epistemicNature'],
+});
+const checkable = definitions.filter((d) => d.epistemicNature?.verifiability === 'mechanically_checkable');
 ```
 
 #### `get(type, name, version?, options?)`

@@ -337,7 +337,28 @@ export interface DefinitionListItem {
    * as a disclosure ("verdict may be outdated"), never as an un-trust signal.
    */
   analyzerStale?: boolean | null;
+  /**
+   * The agent's `agent.interface.epistemic_nature`, read from its stored YAML at request time.
+   * Present only on agent rows, and only when the list was requested with
+   * `include: ['epistemicNature']`; absent otherwise. `null` = the YAML has no such block (or does
+   * not parse). Each key appears only when its YAML value is a string. Values are not an enum.
+   * Since registry-api 2026-12-08 (V1 shape `2026-12-08`); an older server omits it.
+   */
+  epistemicNature?: DefinitionListEpistemicNature | null;
 }
+
+/** {@link DefinitionListItem.epistemicNature}: plain strings, as the YAML carries them. */
+export interface DefinitionListEpistemicNature {
+  verifiability?: string;
+  determinism?: string;
+  claim_type?: string;
+}
+
+/** Derived per-row fields a definition list can carry; see {@link ListDefinitionsQuery.include}. */
+export type ListDefinitionsInclude = 'epistemicNature';
+
+/** Every accepted {@link ListDefinitionsInclude}; `definitions.list` refuses any other value. */
+export const LIST_DEFINITIONS_INCLUDES: readonly ListDefinitionsInclude[] = ['epistemicNature'];
 
 /**
  * List-grain twin of {@link isVerdictTrustworthy}, operating on the flattened
@@ -390,6 +411,13 @@ export interface ListDefinitionsQuery {
   offset?: number;
   sortBy?: SortField;
   sortOrder?: SortOrder;
+  /**
+   * Derived per-row fields, off by default. `'epistemicNature'` adds
+   * {@link DefinitionListItem.epistemicNature} to each agent row, at the cost of one extra read per
+   * page on the server. Sent in repeat form (`include=epistemicNature`). Needs registry-api
+   * 2026-12-08 or later: an older server answers 400 (its list query is strict).
+   */
+  include?: ListDefinitionsInclude[];
 }
 
 /**

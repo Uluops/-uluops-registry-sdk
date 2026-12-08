@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-08
+
+### Added
+- **`definitions.list({ include: ['epistemicNature'] })` and `DefinitionListItem.epistemicNature`**
+  (tier-rate-limits D-regsdk-rah; registry-api `0bf264b`, V1 shape `2026-12-08`). Each agent row
+  then carries `{ verifiability?, determinism?, claim_type? } | null`, read by the registry from
+  the agent's YAML. rah-service's registry loader uses it to read the agent corpus in two list
+  requests instead of one `get` per agent.
+  - **The fields are `z.string()`, not enums,** so a value the registry adds later never fails the
+    whole list parse. `null` = the agent's YAML has no block.
+  - **0.64.5 and earlier drop the field** even when the server sends it: the list item schema
+    strips undeclared keys (ADR-002).
+  - **`include`** is sent in repeat form. Any value other than `'epistemicNature'` throws
+    `ValidationError` before a request; a registry older than 2026-12-08 answers 400 to it.
+  - New exports: `DefinitionListEpistemicNature`, `ListDefinitionsInclude`,
+    `LIST_DEFINITIONS_INCLUDES`.
+  - Tested on payloads captured from the deployed route (`test/fixtures/wire/definitions-list-*.json`).
+
 ## [0.64.5] - 2026-11-30
 
 ### Changed

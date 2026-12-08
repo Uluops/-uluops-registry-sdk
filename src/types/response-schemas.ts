@@ -347,6 +347,16 @@ export const definitionListItemSchema = z.object({
   // isListVerdictTrustworthy. Named here for the same .strip() reason as the
   // triple above: without this line the field is silently dropped.
   analyzerStale: z.boolean().nullable().optional(),
+  // Epistemic nature (registry-api 2026-12-08, V1 shape 2026-12-08): present only on agent rows of a
+  // list requested with `include: ['epistemicNature']`, derived from the row's YAML at read time;
+  // null = the YAML has no block (or it does not parse). The three fields are plain strings, NOT
+  // enums: one unexpected value would otherwise fail the whole list parse. Named here for the same
+  // .strip() reason as the fields above; 0.64.5 and earlier drop it.
+  epistemicNature: z.object({
+    verifiability: z.string().optional(),
+    determinism: z.string().optional(),
+    claim_type: z.string().optional(),
+  }).nullable().optional(),
 });
 
 /** GET /definitions */

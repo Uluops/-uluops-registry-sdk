@@ -70,7 +70,9 @@ export type {
   Definition,
   DefinitionRef,
   DefinitionListItem,
+  DefinitionListEpistemicNature,
   ListDefinitionsQuery,
+  ListDefinitionsInclude,
   GetDefinitionOptions,
   CreateDefinitionBody,
   UpdateDefinitionBody,
@@ -100,6 +102,9 @@ export type {
 // Safety verdict predicate (value export — the consumer-side mirror of the
 // registry-api trustworthiness check; gate rendering of a risk verdict on this).
 export { isVerdictTrustworthy, isListVerdictTrustworthy } from './types/definitions.js';
+
+// The accepted values of ListDefinitionsQuery.include (definitions.list refuses any other).
+export { LIST_DEFINITIONS_INCLUDES } from './types/definitions.js';
 
 export type {
   // Version types

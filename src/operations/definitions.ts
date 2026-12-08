@@ -13,6 +13,7 @@ import type {
   DeprecateDefinitionBody,
   PublishResult,
 } from '../types/definitions.js';
+import { LIST_DEFINITIONS_INCLUDES } from '../types/definitions.js';
 import type { DefinitionType } from '../types/enums.js';
 import { buildDefinitionPath, validateDefinitionType, validateYamlSize, validatePagination } from '../config/validators.js';
 import { definitionSchema } from '../types/schemas.js';
@@ -47,6 +48,11 @@ export async function list(
       validateDefinitionType(query.type);
     }
     validatePagination(query.limit, query.offset);
+    if (query.include !== undefined) {
+      if (!Array.isArray(query.include) || !query.include.every((v) => (LIST_DEFINITIONS_INCLUDES as readonly string[]).includes(v))) {
+        throw new ValidationError(`include must be an array of: ${LIST_DEFINITIONS_INCLUDES.join(', ')}`, { field: 'include' });
+      }
+    }
   }
   let normalizedQuery = query;
   if (query && (query.name !== undefined || query.match !== undefined)) {

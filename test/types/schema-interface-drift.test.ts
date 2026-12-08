@@ -8,6 +8,7 @@ import {
   modelCapabilitiesSchema,
   renderResultSchema,
   validationResultSchema,
+  definitionListItemSchema,
 } from '../../src/types/response-schemas.js';
 import { renderClosureSchema } from '../../src/types/schemas.js';
 import type { RenderResult, RenderStack, RenderClosure, ValidationResult, ValidationFieldError } from '../../src/index.js';
@@ -15,6 +16,7 @@ import type { ForkLineage, ForkLineageHop } from '../../src/types/forks.js';
 import type { VersionListItem } from '../../src/types/versions.js';
 import type { RetranslateResult } from '../../src/operations/translation.js';
 import type { ModelCapabilities } from '../../src/types/models.js';
+import type { DefinitionListItem, DefinitionListEpistemicNature } from '../../src/index.js';
 
 /**
  * Drift guard (consumer-validate run #41, dx-validator auto-fail): the Zod
@@ -31,6 +33,11 @@ import type { ModelCapabilities } from '../../src/types/models.js';
  * response schema gets a hand-maintained public twin.
  */
 describe('response schema ↔ public type drift guard', () => {
+  it('DefinitionListItem.epistemicNature matches the schema (0.65.0, registry-api include=epistemicNature)', () => {
+    expectTypeOf<NonNullable<z.infer<typeof definitionListItemSchema>['epistemicNature']>>().toEqualTypeOf<DefinitionListEpistemicNature>();
+    expectTypeOf<'epistemicNature'>().toMatchTypeOf<keyof DefinitionListItem>();
+  });
+
   it('RenderResult keys match renderResultSchema (0.62.0 renderer fields on both sides)', () => {
     expectTypeOf<keyof z.infer<typeof renderResultSchema>>().toEqualTypeOf<keyof RenderResult>();
   });
