@@ -5,7 +5,7 @@
 import type { RegistryHttpClient } from '../http/http-client.js';
 import type { PublicUser, BatchUserResponse, BatchUserEnvelope, BatchUserOptions } from '../types/users.js';
 import { validateUuid } from '../config/validators.js';
-import { ValidationError } from '../errors/errors.js';
+import { ClientRefusedError } from '../errors/errors.js';
 import { publicUserSchema, batchUserResponseSchema, batchUserEnvelopeSchema } from '../types/response-schemas.js';
 import { parseResponse } from '../http/parse-response.js';
 
@@ -29,7 +29,7 @@ export async function get(http: RegistryHttpClient, id: string): Promise<PublicU
  * @param options - Opt into an envelope with found/missing IDs. Envelope requests
  * normalize UUIDs to lowercase and deduplicate in request order.
  * @returns Map by default, or validated envelope; old producers without metadata fail response validation.
- * @throws {ValidationError} If more than 100 IDs are supplied, or if any ID is not a valid UUID
+ * @throws {ClientRefusedError} If more than 100 IDs are supplied, or if any ID is not a valid UUID
  */
 export function batch(http: RegistryHttpClient, ids: string[], options: { format: 'envelope' }): Promise<BatchUserEnvelope>;
 export function batch(http: RegistryHttpClient, ids: string[], options?: { format?: 'map' }): Promise<BatchUserResponse>;
@@ -44,7 +44,7 @@ export async function batch(
   }
 
   if (ids.length > 100) {
-    throw new ValidationError(`Batch lookup supports maximum 100 user IDs (received ${ids.length})`, { field: 'ids', value: ids.length });
+    throw new ClientRefusedError(`Batch lookup supports maximum 100 user IDs (received ${ids.length})`, { field: 'ids', value: ids.length });
   }
 
   // Validate all IDs

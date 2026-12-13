@@ -5,6 +5,7 @@
 export {
   RegistryApiError,
   ValidationError,
+  ClientRefusedError,
   UnauthorizedError,
   ForbiddenError,
   NotFoundError,
@@ -19,6 +20,7 @@ export {
   createErrorFromStatus,
   isRegistryApiError,
   isValidationError,
+  isClientRefusedError,
   isUnauthorizedError,
   isForbiddenError,
   isNotFoundError,

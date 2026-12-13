@@ -14,7 +14,7 @@ import {
   versionUnifiedDiffSchema,
   versionCombinedDiffSchema,
 } from '../types/response-schemas.js';
-import { RegistryApiError, UnsupportedDiffContractError, ValidationError } from '../errors/errors.js';
+import { RegistryApiError, UnsupportedDiffContractError, ClientRefusedError } from '../errors/errors.js';
 import { parseResponse } from '../http/parse-response.js';
 
 /**
@@ -88,8 +88,12 @@ export async function diff(
   validateVersion(toVersion);
 
   if (options?.diffContract !== undefined) {
-    if (options.diffContract !== 'combined-v1') throw new UnsupportedDiffContractError();
-    if (options.format !== 'unified') throw new ValidationError('combined-v1 requires format=unified');
+    // A caller-supplied contract this SDK does not know is an argument refusal, not a server capability
+    // miss (UnsupportedDiffContractError below): nothing has been sent yet.
+    if (options.diffContract !== 'combined-v1') {
+      throw new ClientRefusedError(`diffContract must be 'combined-v1' (got ${JSON.stringify(String(options.diffContract))})`, { field: 'diffContract' });
+    }
+    if (options.format !== 'unified') throw new ClientRefusedError('combined-v1 requires format=unified');
     let capabilities: { contracts?: { diff?: unknown } };
     try {
       capabilities = await http.get('/capabilities');

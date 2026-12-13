@@ -10,7 +10,7 @@ import type {
   Provider,
   ListModelsQuery,
 } from '../types/models.js';
-import { ValidationError } from '../errors/errors.js';
+import { ClientRefusedError } from '../errors/errors.js';
 import {
   modelsListResponseSchema,
   modelSchema,
@@ -99,7 +99,7 @@ export async function list(
  * @param provider - Provider name (e.g., 'anthropic', 'openai')
  * @param modelId - Model identifier (e.g., 'claude-sonnet-4-5-20250514')
  * @returns Model details including capabilities and pricing
- * @throws {ValidationError} If provider or modelId is empty or not a string
+ * @throws {ClientRefusedError} If provider or modelId is empty or not a string
  */
 export async function get(
   http: RegistryHttpClient,
@@ -107,10 +107,10 @@ export async function get(
   modelId: string
 ): Promise<Model> {
   if (!provider || typeof provider !== 'string') {
-    throw new ValidationError('Provider is required', { field: 'provider' });
+    throw new ClientRefusedError('Provider is required', { field: 'provider' });
   }
   if (!modelId || typeof modelId !== 'string') {
-    throw new ValidationError('Model ID is required', { field: 'modelId' });
+    throw new ClientRefusedError('Model ID is required', { field: 'modelId' });
   }
   // An id containing '/' (every OpenRouter slug, e.g. 'anthropic/claude-sonnet-4') cannot travel in
   // the path: the registry's edge decodes %2F before routing, so the request arrives as three segments
@@ -161,14 +161,14 @@ export async function listAliases(http: RegistryHttpClient): Promise<AliasesList
  * @param http - Registry HTTP client
  * @param alias - Alias string to resolve (e.g., 'sonnet', 'opus')
  * @returns Resolution result with target provider and model ID
- * @throws {ValidationError} If alias is empty or not a string
+ * @throws {ClientRefusedError} If alias is empty or not a string
  */
 export async function resolveAlias(
   http: RegistryHttpClient,
   alias: string
 ): Promise<AliasResolution> {
   if (!alias || typeof alias !== 'string') {
-    throw new ValidationError('Alias is required', { field: 'alias' });
+    throw new ClientRefusedError('Alias is required', { field: 'alias' });
   }
   // Same edge constraint as `get`: an alias containing '/' (e.g. '~anthropic/claude-fable-latest')
   // uses the query-string form.

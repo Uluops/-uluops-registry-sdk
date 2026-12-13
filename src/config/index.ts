@@ -10,7 +10,7 @@
 /** Resolved base URL for the registry API (production or development based on NODE_ENV) */
 export { DEFAULT_BASE_URL } from './constants.js';
 /** Request timeout in milliseconds */
-export { DEFAULT_TIMEOUT } from './constants.js';
+export { DEFAULT_TIMEOUT, MAX_TIMEOUT_MS } from './constants.js';
 /** Number of retries for transient errors */
 export { DEFAULT_RETRY_COUNT } from './constants.js';
 /** Maximum YAML size in bytes (150KB) */

@@ -8,6 +8,7 @@
 // Re-export shared constants from sdk-core (sub-path avoids pulling in loaders.js + node:fs)
 export {
   DEFAULT_TIMEOUT,
+  MAX_TIMEOUT_MS,
   DEFAULT_RETRY_COUNT,
   API_KEY_PREFIX,
   CONFIG_PATHS,

@@ -11,6 +11,7 @@ import type { ZodError } from 'zod';
 export {
   SdkApiError as RegistryApiError,
   ValidationError,
+  ClientRefusedError,
   UnauthorizedError,
   ForbiddenError,
   NotFoundError,
@@ -25,6 +26,7 @@ export {
   createErrorFromStatus,
   isSdkApiError as isRegistryApiError,
   isValidationError,
+  isClientRefusedError,
   isUnauthorizedError,
   isForbiddenError,
   isNotFoundError,

@@ -4,7 +4,7 @@
 
 import { DEFINITION_TYPES, type DefinitionType } from '../types/enums.js';
 import { MAX_YAML_SIZE } from './constants.js';
-import { ValidationError } from '../errors/errors.js';
+import { ClientRefusedError } from '../errors/errors.js';
 
 const DEFINITION_TYPE_SET: Set<string> = new Set(DEFINITION_TYPES);
 
@@ -13,7 +13,7 @@ const DEFINITION_TYPE_SET: Set<string> = new Set(DEFINITION_TYPES);
  */
 export function validateDefinitionType(type: string): asserts type is DefinitionType {
   if (!DEFINITION_TYPE_SET.has(type)) {
-    throw new ValidationError(
+    throw new ClientRefusedError(
       `Invalid definition type '${type}'. Must be one of: ${DEFINITION_TYPES.join(', ')}`,
       { field: 'type', allowed: [...DEFINITION_TYPES] }
     );
@@ -27,11 +27,11 @@ export function validateDefinitionType(type: string): asserts type is Definition
  */
 export function validateDefinitionName(name: string): void {
   if (!name || typeof name !== 'string') {
-    throw new ValidationError('Definition name is required', { field: 'name' });
+    throw new ClientRefusedError('Definition name is required', { field: 'name' });
   }
 
   if (name.length < 1 || name.length > 100) {
-    throw new ValidationError('Definition name must be 1-100 characters', {
+    throw new ClientRefusedError('Definition name must be 1-100 characters', {
       field: 'name', length: name.length, maxLength: 100,
     });
   }
@@ -40,7 +40,7 @@ export function validateDefinitionName(name: string): void {
     // A qualified address (`@org/name`). Not accepted here until qualified
     // addressing (definition visibility spec I-4, Phase 3) — say so, and say
     // what works today, instead of the generic character-set error.
-    throw new ValidationError(
+    throw new ClientRefusedError(
       `Qualified names like "${name}" are not supported by the SDK yet (planned: spec I-4). ` +
         'Pass the bare name; to pin one org\'s copy on a read, call the exported RegistryHttpClient ' +
         "with a per-call header: request('GET', path, undefined, { headers: { 'X-Org-Slug': '<org>' } }).",
@@ -50,7 +50,7 @@ export function validateDefinitionName(name: string): void {
 
   const pattern = /^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$/;
   if (!pattern.test(name)) {
-    throw new ValidationError(
+    throw new ClientRefusedError(
       'Definition name must be lowercase letters, numbers, and hyphens. ' +
         'Cannot start or end with hyphen.',
       { field: 'name' }
@@ -65,12 +65,12 @@ export function validateDefinitionName(name: string): void {
  */
 export function validateVersion(version: string): void {
   if (!version || typeof version !== 'string') {
-    throw new ValidationError('Version is required', { field: 'version' });
+    throw new ClientRefusedError('Version is required', { field: 'version' });
   }
 
   const pattern = /^\d+\.\d+\.\d+$/;
   if (!pattern.test(version)) {
-    throw new ValidationError(
+    throw new ClientRefusedError(
       `Invalid version '${version}'. Must be semver format (X.Y.Z)`,
       { field: 'version' }
     );
@@ -83,7 +83,7 @@ export function validateVersion(version: string): void {
 export function validateYamlSize(yaml: string): void {
   const bytes = new TextEncoder().encode(yaml).byteLength;
   if (bytes > MAX_YAML_SIZE) {
-    throw new ValidationError(
+    throw new ClientRefusedError(
       `YAML content exceeds maximum size of ${MAX_YAML_SIZE / 1024}KB ` +
         `(${Math.round(bytes / 1024)}KB provided)`,
       { field: 'yaml', bytes, maxBytes: MAX_YAML_SIZE }
@@ -98,17 +98,17 @@ export function validateYamlSize(yaml: string): void {
  * @param ref - Reference string, either `"name"` or `"name@version"`
  * @returns The parsed `name` and optional semver `version` (omitted when the
  *   reference has no `@version` suffix)
- * @throws {ValidationError} If the reference is empty, has more than one `@`,
+ * @throws {ClientRefusedError} If the reference is empty, has more than one `@`,
  *   or contains an invalid name/version
  */
 export function parseDefinitionRef(ref: string): { name: string; version?: string } {
   if (!ref || typeof ref !== 'string') {
-    throw new ValidationError('Definition reference is required', { field: 'ref' });
+    throw new ClientRefusedError('Definition reference is required', { field: 'ref' });
   }
 
   const parts = ref.split('@');
   if (parts.length > 2) {
-    throw new ValidationError(
+    throw new ClientRefusedError(
       `Invalid definition reference '${ref}'`,
       { field: 'ref' }
     );
@@ -118,7 +118,7 @@ export function parseDefinitionRef(ref: string): { name: string; version?: strin
   const version = parts[1];
 
   if (!name) {
-    throw new ValidationError('Definition name is required in reference', { field: 'ref' });
+    throw new ClientRefusedError('Definition name is required in reference', { field: 'ref' });
   }
 
   validateDefinitionName(name);
@@ -139,7 +139,7 @@ export function parseDefinitionRef(ref: string): { name: string; version?: strin
  *   omitted from the path so the API resolves to the latest published version
  * @returns A URL path segment of the form `/definitions/{type}/{name}` or
  *   `/definitions/{type}/{name}@{version}`, with name and version URL-encoded
- * @throws {ValidationError} If type, name, or version is invalid
+ * @throws {ClientRefusedError} If type, name, or version is invalid
  */
 export function buildDefinitionPath(
   type: DefinitionType,
@@ -167,7 +167,7 @@ export function buildDefinitionPath(
 export function validateUuid(id: string, fieldName = 'id'): void {
   const pattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if (!pattern.test(id)) {
-    throw new ValidationError(
+    throw new ClientRefusedError(
       `Invalid UUID format for ${fieldName}`,
       { field: fieldName }
     );
@@ -180,14 +180,14 @@ export function validateUuid(id: string, fieldName = 'id'): void {
  */
 export function validateShortString(value: string, fieldName: string): void {
   if (typeof value !== 'string' || value.length === 0 || value.length > 100) {
-    throw new ValidationError(
+    throw new ClientRefusedError(
       `${fieldName} must be a non-empty string of at most 100 characters`,
       { field: fieldName, maxLength: 100 }
     );
   }
   const pattern = /^[a-zA-Z0-9._-]+$/;
   if (!pattern.test(value)) {
-    throw new ValidationError(
+    throw new ClientRefusedError(
       `${fieldName} contains invalid characters. Only letters, numbers, dots, hyphens, and underscores are allowed.`,
       { field: fieldName }
     );
@@ -200,7 +200,7 @@ export function validateShortString(value: string, fieldName: string): void {
 export function validatePagination(limit?: number, offset?: number): void {
   if (limit !== undefined) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
-      throw new ValidationError('Limit must be an integer between 1 and 200', {
+      throw new ClientRefusedError('Limit must be an integer between 1 and 200', {
         field: 'limit', min: 1, max: 200,
       });
     }
@@ -208,7 +208,7 @@ export function validatePagination(limit?: number, offset?: number): void {
 
   if (offset !== undefined) {
     if (!Number.isInteger(offset) || offset < 0) {
-      throw new ValidationError('Offset must be a non-negative integer', {
+      throw new ClientRefusedError('Offset must be a non-negative integer', {
         field: 'offset',
       });
     }

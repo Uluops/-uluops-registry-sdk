@@ -18,7 +18,7 @@ import type { DefinitionType } from '../types/enums.js';
 import { buildDefinitionPath, validateDefinitionType, validateYamlSize, validatePagination } from '../config/validators.js';
 import { definitionSchema } from '../types/schemas.js';
 import { definitionListResponseSchema, publishResponseSchema } from '../types/response-schemas.js';
-import { RegistryApiError, UnsupportedDefinitionSearchContractError, ValidationError } from '../errors/errors.js';
+import { RegistryApiError, UnsupportedDefinitionSearchContractError, ClientRefusedError } from '../errors/errors.js';
 import { parseResponse } from '../http/parse-response.js';
 
 /**
@@ -50,7 +50,7 @@ export async function list(
     validatePagination(query.limit, query.offset);
     if (query.include !== undefined) {
       if (!Array.isArray(query.include) || !query.include.every((v) => (LIST_DEFINITIONS_INCLUDES as readonly string[]).includes(v))) {
-        throw new ValidationError(`include must be an array of: ${LIST_DEFINITIONS_INCLUDES.join(', ')}`, { field: 'include' });
+        throw new ClientRefusedError(`include must be an array of: ${LIST_DEFINITIONS_INCLUDES.join(', ')}`, { field: 'include' });
       }
     }
   }
@@ -58,20 +58,20 @@ export async function list(
   if (query && (query.name !== undefined || query.match !== undefined)) {
     const { name, match, search } = query;
     if (match !== undefined && !['exact', 'prefix', 'text'].includes(match)) {
-      throw new ValidationError('match must be exact, prefix, or text', { field: 'match' });
+      throw new ClientRefusedError('match must be exact, prefix, or text', { field: 'match' });
     }
     if (name !== undefined) {
       if (typeof name !== 'string' || !/^[\x20-\x7e]+$/.test(name) || name.length > 100 || name.trim().length === 0) {
-        throw new ValidationError('name must contain 1-100 printable ASCII characters and be nonblank', { field: 'name' });
+        throw new ClientRefusedError('name must contain 1-100 printable ASCII characters and be nonblank', { field: 'name' });
       }
       if (match === 'text' || search !== undefined) {
-        throw new ValidationError('name cannot be combined with search or match=text', { field: 'name' });
+        throw new ClientRefusedError('name cannot be combined with search or match=text', { field: 'name' });
       }
       normalizedQuery = { ...query, name: name.trim().toLowerCase() };
     } else if (match === 'exact' || match === 'prefix') {
-      throw new ValidationError('exact and prefix matching require name', { field: 'name' });
+      throw new ClientRefusedError('exact and prefix matching require name', { field: 'name' });
     } else if (match === 'text' && (typeof search !== 'string' || !/^[\x20-\x7e]+$/.test(search) || search.length > 100 || search.trim().length === 0)) {
-      throw new ValidationError('match=text requires 1-100 printable ASCII characters and nonblank search', { field: 'search' });
+      throw new ClientRefusedError('match=text requires 1-100 printable ASCII characters and nonblank search', { field: 'search' });
     }
     let capabilities: { contracts?: { definitionSearch?: unknown } };
     try {

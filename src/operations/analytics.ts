@@ -8,7 +8,7 @@
 import type { RegistryHttpClient } from '../http/http-client.js';
 import type { DefinitionType } from '../types/enums.js';
 import { validateDefinitionType, validateDefinitionName, validateVersion } from '../config/validators.js';
-import { ValidationError, UnsupportedQualityContractError, RegistryApiError } from '../errors/errors.js';
+import { UnsupportedQualityContractError, RegistryApiError, ClientRefusedError } from '../errors/errors.js';
 import type {
   DefinitionEffectiveness,
   DefinitionHealth,
@@ -278,7 +278,7 @@ async function requireQualityContract(http: RegistryHttpClient, options?: Qualit
  * @param name - Definition name
  * @param versions - Array of 2-5 semver versions to compare
  * @returns Side-by-side effectiveness comparison with deltas
- * @throws {ValidationError} If fewer than 2 or more than 5 versions are supplied, or if any version is not valid semver
+ * @throws {ClientRefusedError} If fewer than 2 or more than 5 versions are supplied, or if any version is not valid semver
  */
 export async function compare(
   http: RegistryHttpClient,
@@ -288,7 +288,7 @@ export async function compare(
   options?: QualityOptions,
 ): Promise<CompareResult> {
   if (versions.length < 2 || versions.length > 5) {
-    throw new ValidationError(`compare() requires 2-5 versions (received ${String(versions.length)})`, { field: 'versions', value: versions.length });
+    throw new ClientRefusedError(`compare() requires 2-5 versions (received ${String(versions.length)})`, { field: 'versions', value: versions.length });
   }
   for (const v of versions) validateVersion(v);
   await requireQualityContract(http, options);

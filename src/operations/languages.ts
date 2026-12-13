@@ -7,7 +7,7 @@
 
 import type { RegistryHttpClient } from '../http/http-client.js';
 import type { Language, LanguageWithSchema } from '../types/languages.js';
-import { ValidationError } from '../errors/errors.js';
+import { ClientRefusedError } from '../errors/errors.js';
 import {
   languagesListResponseSchema,
   languageWithSchemaSchema,
@@ -40,14 +40,14 @@ export async function list(
  * @param http - Registry HTTP client
  * @param id - Language ID (adl, cdl, wdl, pdl)
  * @returns Language with embedded schema
- * @throws {ValidationError} If id is empty
+ * @throws {ClientRefusedError} If id is empty
  */
 export async function get(
   http: RegistryHttpClient,
   id: string,
 ): Promise<LanguageWithSchema> {
   if (!id || typeof id !== 'string') {
-    throw new ValidationError('Language ID is required', { field: 'id' });
+    throw new ClientRefusedError('Language ID is required', { field: 'id' });
   }
   return parseResponse(languageWithSchemaSchema, await http.get<LanguageWithSchema>(`/languages/${encodeURIComponent(id)}`, undefined), 'languages.get');
 }

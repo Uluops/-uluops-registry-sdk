@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-13
+
+### Changed
+- **`@uluops/sdk-core` 0.23.0 → 0.24.0** (exact pin). What reaches this SDK's callers:
+  - **sdk-core's refusals before sending are `ClientRefusedError`** (code `CLIENT_REFUSED`, a `ValidationError` subclass, no `requestId`). A malformed base URL at construction threw a plain `Error` and now throws it; a malformed API key threw `ValidationError` with code `VALIDATION_ERROR` and now has code `CLIENT_REFUSED` (still `isValidationError`).
+  - **Every argument check this SDK makes before sending is `ClientRefusedError` too**: definition type, name (pattern, length, qualified form), version, reference, UUID, YAML size, short strings (render `target`/`model`, `orgSlug`), `limit`/`offset`, `include`, `match`, name/search on `definitions.list`, empty id/provider/alias, `compare()` outside 2-5 versions, more than 100 user ids, and `versions.diff`'s `diffContract`/`format`. A `diffContract` other than `combined-v1` threw `UnsupportedDiffContractError`, the class that also means "the server lacks the contract"; it is now a `ClientRefusedError`, and `UnsupportedDiffContractError` keeps only the server meaning. They threw `ValidationError` with code `VALIDATION_ERROR`, the same shape as an API 400. Class ancestry, `statusCode` 400 and messages are unchanged; **`code` becomes `CLIENT_REFUSED` and `name` `ClientRefusedError`**, so a check of `code === 'VALIDATION_ERROR'` or `name === 'ValidationError'` on those refusals stops matching. A 400 from the API is still a plain `ValidationError`.
+  - **A path segment of `.` or `..` is refused before sending.** `encodeURIComponent('..')` is `..`, which URL normalization resolved, so such an argument used to reach a different endpoint one segment up. A malformed %-escape in a path is refused too.
+  - **`timeout` must be greater than 0 and at most 2147483647** (`MAX_TIMEOUT_MS`). Values outside that, and `NaN` or `Infinity`, made every request time out at once; they now throw at construction.
+  - **A caller-supplied `X-Forwarded-For` header is refused.** This SDK does not expose sdk-core's `forwardedFor` option yet, so a registry-sdk caller cannot send the header for now. Bare `ulr_` / `uloa_` / `ulor_` / `ulsvc_` tokens are redacted in sanitized output.
+
+### Added
+- **`ClientRefusedError`, `isClientRefusedError`** re-exported from `@uluops/registry-sdk/errors`, and **`MAX_TIMEOUT_MS`** from the config constants.
+
 ## [0.65.0] - 2026-12-08
 
 ### Added

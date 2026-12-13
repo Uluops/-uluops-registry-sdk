@@ -386,7 +386,7 @@ authentication and transport errors remain intact. Legacy search does not negoti
 | `sortOrder` | `SortOrder` | 'asc' or 'desc' |
 | `limit` | `number` | Max results (default: 50, max: 200) |
 | `offset` | `number` | Pagination offset |
-| `include` | `ListDefinitionsInclude[]` | Derived per-row fields, off by default. Only value: `'epistemicNature'` (since 0.65.0; needs registry-api 2026-12-08). Any other value throws `ValidationError` before a request. |
+| `include` | `ListDefinitionsInclude[]` | Derived per-row fields, off by default. Only value: `'epistemicNature'` (since 0.65.0; needs registry-api 2026-12-08). Any other value throws `ClientRefusedError` before a request. |
 
 ```typescript
 const agents = await client.definitions.list({
@@ -1348,7 +1348,7 @@ read (and a star) of `x` means the org that first published `x`; a write of `x` 
 configured org's `x`. Until those coincide, read your org's copy through the exported
 `RegistryHttpClient` with a per-call header (`http.request('GET', path, undefined, { headers:
 { 'X-Org-Slug': 'my-org' } })`). Qualified `@org/name` arguments to the `RegistryClient` methods
-arrive with qualified addressing (spec I-4, Phase 3); passing one today raises a `ValidationError`
+arrive with qualified addressing (spec I-4, Phase 3); passing one today raises a `ClientRefusedError`
 that says so. Through 0.56.x the header went on every request.
 
 Create a `.env` file in your project:
@@ -1413,7 +1413,8 @@ The SDK provides a typed error hierarchy so you can catch and recover from speci
 
 | Error | Status | When It Happens |
 |-------|--------|-----------------|
-| `ValidationError` | 400 | Malformed request — invalid params, missing fields |
+| `ValidationError` | 400 | The API rejected the request: invalid params, missing fields |
+| `ClientRefusedError` | 400 (not sent) | Refused before sending: any argument check this SDK makes (type, name, version, reference, UUID, YAML size, limit/offset, `include`, `match`, `diffContract`, `compare()` outside 2-5 versions, over 100 user ids), a path segment of `.` or `..`, or a malformed base URL, timeout or API key at construction. A `ValidationError` subclass with code `CLIENT_REFUSED` and no `requestId`; test `isClientRefusedError` first (since 0.66.0) |
 | `UnauthorizedError` | 401 | No credentials, expired token, invalid API key |
 | `ForbiddenError` | 403 | Valid credentials but insufficient permissions or subscription tier |
 | `NotFoundError` | 404 | Definition, model, or user doesn't exist |
