@@ -86,6 +86,16 @@ describe('createClientFromEnvironment passes every unresolved field through', ()
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it('onSecurityEvent', async () => {
+    const onSecurityEvent = vi.fn();
+    nock(MOCK_BASE_URL).get('/languages').reply(401, { error: { code: 'UNAUTHORIZED', message: 'bad key' } });
+    await expect(
+      createClientFromEnvironment({ baseUrl: MOCK_BASE_URL, apiKey: TEST_API_KEY, retries: 0, onSecurityEvent }).languages.list(),
+    ).rejects.toThrow();
+    await new Promise((r) => setImmediate(r));
+    expect(onSecurityEvent.mock.calls.map(([e]) => (e as { type: string }).type)).toContain('auth_failure');
+  });
+
   it('onRateLimitApproaching and rateLimitThreshold', async () => {
     const onRateLimitApproaching = vi.fn();
     nock(MOCK_BASE_URL)

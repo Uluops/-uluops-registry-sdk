@@ -167,6 +167,5 @@ export function createClientFromEnvironment(config: RegistryClientConfig = {}): 
     password: sdkConfig.credentials.password,
     sessionToken: sdkConfig.credentials.sessionToken,
     orgSlug,
-    onTokenRefresh: config.onTokenRefresh,
   });
 }
