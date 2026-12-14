@@ -283,8 +283,13 @@ const client = new RegistryClient({
   // Connection settings
   timeout: 30000,              // Request timeout in ms (default: 30000)
   retries: 3,                  // Retry count for transient errors (default: 3)
-  orgSlug: 'my-org',           // Org for WRITES (sent as X-Org-Slug on non-GET requests only — see below)
+  orgSlug: 'my-org',           // Org for DEFINITION WRITES (sent as X-Org-Slug on those only — see below)
   debug: false,                // Enable debug logging
+
+  // Acting for an end user (servers that call the registry on a user's behalf)
+  forwardedFor: '203.0.113.9', // End user's IPv4, sent as X-Forwarded-For on every request (login too).
+                               // Dotted quad only; anything else throws ClientRefusedError.
+                               // A per-request X-Forwarded-For header is always refused.
 
   // Callbacks
   onTokenRefresh: (token) => { /* handle token refresh */ },
@@ -1719,6 +1724,10 @@ const clientWithOverrides = createClientFromEnvironment({
   debug: true,
 });
 ```
+
+Every `RegistryClientConfig` field you pass reaches the client. Credentials, URLs, `timeout`,
+`retries` and `debug` are resolved (your value first, then the environment); `orgSlug` falls back to
+`ULUOPS_ORG_SLUG`; everything else (callbacks, `forwardedFor`) is passed through unchanged.
 
 You can also load config manually:
 

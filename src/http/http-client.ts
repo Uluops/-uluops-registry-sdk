@@ -62,6 +62,15 @@ export interface HttpClientConfig {
    * sent on every request.
    */
   orgSlug?: string;
+  /**
+   * The end user's IPv4 address, sent as `X-Forwarded-For` on every request.
+   * For a server that calls the registry on a user's behalf (the remote MCP,
+   * mcp-uluops-ai spec §6.2), so per-IP limits and audit see the user. The API
+   * trusts the header only from a proxy it is configured to trust. Validated by
+   * sdk-core with `net.isIPv4`; an invalid value throws `ClientRefusedError` at
+   * construction. A per-request `X-Forwarded-For` header is always refused.
+   */
+  forwardedFor?: string;
   /** Callback invoked when a session token is refreshed — use to persist the new token */
   onTokenRefresh?: (token: string) => void;
   /** Called when rate limit remaining drops below threshold (default: 10%) */
@@ -123,6 +132,7 @@ export class RegistryHttpClient extends HttpClient {
       rateLimitThreshold: config.rateLimitThreshold,
       onRetry: config.onRetry,
       onSecurityEvent: config.onSecurityEvent,
+      forwardedFor: config.forwardedFor,
     };
     super(coreConfig);
     this.orgSlug = config.orgSlug;

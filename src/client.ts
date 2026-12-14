@@ -152,6 +152,13 @@ export interface RegistryClientConfig {
    * Structured, routable telemetry (see `SecurityEvent`). Forwarded to sdk-core.
    */
   onSecurityEvent?: SecurityEventHandler;
+  /**
+   * The end user's IPv4 address, sent as `X-Forwarded-For` on every request
+   * (login included). For a server acting for a user (mcp-uluops-ai spec §6.2).
+   * Dotted quad only: anything else throws `ClientRefusedError` at construction.
+   * A per-request `X-Forwarded-For` header is always refused (sdk-core 0.24.0).
+   */
+  forwardedFor?: string;
 }
 
 /**
@@ -162,6 +169,7 @@ export class RegistryClient {
   private readonly configTimeout?: number;
   private readonly configOnTokenRefresh?: (token: string) => void;
   private readonly configOnSecurityEvent?: SecurityEventHandler;
+  private readonly configForwardedFor?: string;
 
   /**
    * Definition operations (CRUD, publish, deprecate)
@@ -359,6 +367,7 @@ export class RegistryClient {
     this.configTimeout = config.timeout;
     this.configOnTokenRefresh = config.onTokenRefresh;
     this.configOnSecurityEvent = config.onSecurityEvent;
+    this.configForwardedFor = config.forwardedFor;
     this.http = this.createHttpClient(config);
     this.definitions = this.bindDefinitions();
     this.versions = this.bindVersions();
@@ -409,6 +418,8 @@ export class RegistryClient {
       // Carry the security-event handler so a redirect on this credential-carrying
       // login POST (or an auth failure) is still observable.
       onSecurityEvent: this.configOnSecurityEvent,
+      // The login is a request this client makes for the same user.
+      forwardedFor: this.configForwardedFor,
     });
     const tempStrategy = tempHttp.getAuthStrategy();
     if (tempStrategy instanceof JwtSessionAuth) {
@@ -481,6 +492,7 @@ export class RegistryClient {
       rateLimitThreshold: config.rateLimitThreshold,
       onRetry: config.onRetry,
       onSecurityEvent: config.onSecurityEvent,
+      forwardedFor: config.forwardedFor,
     });
   }
 

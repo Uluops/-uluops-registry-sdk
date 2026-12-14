@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-14
+
+### Added
+- **`forwardedFor` on `RegistryClient`** (mcp-uluops-ai spec §6.2, checklist P1a-0-1). The end user's IPv4 address, sent as `X-Forwarded-For` on every request the client makes, the `login()` call included. It is for a server that calls the registry on a user's behalf (the remote MCP), so per-IP limits and audit see the user, not the server. The API trusts the header only from a proxy it is configured to trust. sdk-core 0.24.0 validates it with `net.isIPv4`: a dotted quad only, no IPv6, no list, no whitespace. Anything else throws `ClientRefusedError` at construction. A per-request `X-Forwarded-For` header was already refused (0.66.0, sdk-core 0.24.0); this field is now the only way to send one.
+
+### Fixed
+- **`createClientFromEnvironment()` dropped `onSecurityEvent`, `onRetry`, `onRateLimitApproaching` and `rateLimitThreshold`.** It copied the config field by field and those four were never in the list, so a client built this way never called them; nothing warned. It now spreads the caller's config and overrides only the fields it resolves, so a field added later reaches the client too.
+
+### Not changed
+- **No `forDelegation` yet.** The spec's `RegistryClient.forDelegation({ baseUrl, serviceCredential, accessToken, forwardedFor, orgSlug? })` needs the platform's delegated-credential support and ships with P1b.
+
 ## [0.66.0] - 2026-12-13
 
 ### Changed

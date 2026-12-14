@@ -151,7 +151,12 @@ export function createClientFromEnvironment(config: RegistryClientConfig = {}): 
   // Resolve orgSlug: explicit config > env var
   const orgSlug = config.orgSlug ?? process.env[ENV_VARS.ORG_SLUG] ?? undefined;
 
+  // Spread the caller's config first so every field this function does not
+  // resolve (callbacks, forwardedFor, any later addition) reaches the client.
+  // Until 0.67.0 the fields were copied one by one, which silently dropped
+  // onSecurityEvent, onRetry, onRateLimitApproaching and rateLimitThreshold.
   return new RegistryClient({
+    ...config,
     baseUrl: sdkConfig.baseUrl,
     authBaseUrl: sdkConfig.authBaseUrl,
     timeout: sdkConfig.timeout,
