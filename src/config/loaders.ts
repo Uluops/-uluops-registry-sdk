@@ -21,6 +21,7 @@ export {
   type Credentials,
 } from '@uluops/sdk-core/config';
 
+import { createLogger } from '@uluops/sdk-core/utils';
 import { RegistryClient, type RegistryClientConfig } from '../client.js';
 import { ENV_VARS, DEFAULT_BASE_URL, DEFAULT_AUTH_BASE_URL } from './constants.js';
 
@@ -148,14 +149,17 @@ export function createClientFromEnvironment(config: RegistryClientConfig = {}): 
     retries: config.retries,
   });
 
-  // Resolve orgSlug: explicit config > env var
-  const orgSlug = config.orgSlug ?? process.env[ENV_VARS.ORG_SLUG] ?? undefined;
+  // Resolve orgSlug: explicit config > env var. An empty env var counts as unset, the usual env
+  // convention, and is stated as such here rather than reaching the client as '' (review
+  // consumer-validate run #17: it meant "unset" only by the client's truthy check).
+  const envOrg = process.env[ENV_VARS.ORG_SLUG];
+  const orgSlug = config.orgSlug ?? (envOrg ? envOrg : undefined);
 
   // Spread the caller's config first so every field this function does not
   // resolve (callbacks, forwardedFor, any later addition) reaches the client.
   // Until 0.67.0 the fields were copied one by one, which silently dropped
   // onSecurityEvent, onRetry, onRateLimitApproaching and rateLimitThreshold.
-  return new RegistryClient({
+  const client = new RegistryClient({
     ...config,
     baseUrl: sdkConfig.baseUrl,
     authBaseUrl: sdkConfig.authBaseUrl,
@@ -168,4 +172,15 @@ export function createClientFromEnvironment(config: RegistryClientConfig = {}): 
     sessionToken: sdkConfig.credentials.sessionToken,
     orgSlug,
   });
+  // The constructor cannot warn (it is browser-safe and reads nothing), so the discovery path says
+  // where it looked and where a key comes from; the first request would otherwise fail with an
+  // UnauthorizedError that names the env var but not the dashboard.
+  if (!client.isAuthenticated() && !(sdkConfig.credentials.email && sdkConfig.credentials.password)) {
+    createLogger('[registry-sdk]', false).warn(
+      `No credentials found (checked: config, ${ENV_VARS.API_KEY}, ${ENV_VARS.SESSION_TOKEN}, .env files, ` +
+      '~/.uluops/credentials.json). Requests will fail with UnauthorizedError. ' +
+      'Create an API key at https://app.uluops.ai (Settings → API keys).'
+    );
+  }
+  return client;
 }

@@ -1,0 +1,57 @@
+/**
+ * createClientFromEnvironment: the no-credentials warning and an empty ULUOPS_ORG_SLUG (consumer-validate
+ * run #17). HOME points at an empty temp dir so no real ~/.uluops/credentials.json is read.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import nock from 'nock';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createClientFromEnvironment } from '../src/config/loaders.js';
+import { MOCK_BASE_URL, TEST_API_KEY } from './setup.js';
+
+const AUTH = 'https://auth.test.uluops.ai/api/v1';
+
+beforeEach(() => {
+  vi.stubEnv('HOME', mkdtempSync(join(tmpdir(), 'reg-sdk-home-')));
+  for (const k of ['ULUOPS_API_KEY', 'ULUOPS_SESSION_TOKEN', 'ULUOPS_EMAIL', 'ULUOPS_PASSWORD', 'ULUOPS_ORG_SLUG']) vi.stubEnv(k, '');
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); nock.cleanAll(); });
+
+describe('createClientFromEnvironment: no credentials', () => {
+  it('warns once, naming where it looked and the dashboard URL', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const client = createClientFromEnvironment({ baseUrl: MOCK_BASE_URL, authBaseUrl: AUTH });
+    expect(client.isAuthenticated()).toBe(false);
+    const text = JSON.stringify(warn.mock.calls);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(text).toContain('https://app.uluops.ai');
+    expect(text).toContain('ULUOPS_API_KEY');
+  });
+
+  it('control: with an API key there is no warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    createClientFromEnvironment({ baseUrl: MOCK_BASE_URL, authBaseUrl: AUTH, apiKey: TEST_API_KEY });
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('createClientFromEnvironment: ULUOPS_ORG_SLUG', () => {
+  const write = async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    nock(MOCK_BASE_URL).post(/.*/).reply(function () { seen.push(this.req.headers as Record<string, unknown>); return [201, { data: {} }]; });
+    const client = createClientFromEnvironment({ baseUrl: MOCK_BASE_URL, authBaseUrl: AUTH, apiKey: TEST_API_KEY });
+    await client.definitions.create('agent', 'a', { yaml: 'x: 1\n' }).catch(() => undefined);
+    return seen[0]!;
+  };
+
+  it('a set value reaches definition writes as X-Org-Slug', async () => {
+    vi.stubEnv('ULUOPS_ORG_SLUG', 'acme');
+    expect((await write())['x-org-slug']).toBe('acme');
+  });
+
+  it('an empty value counts as unset: no X-Org-Slug', async () => {
+    vi.stubEnv('ULUOPS_ORG_SLUG', '');
+    expect(await write()).not.toHaveProperty('x-org-slug');
+  });
+});

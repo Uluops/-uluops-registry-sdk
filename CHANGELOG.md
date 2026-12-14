@@ -9,15 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.68.0] - 2026-12-14
 
+**Action for typed consumers:** `getAuthType()` can now return `'service_credential'`. An exhaustive `switch` over its result needs a case for it (the type is exported as `ConcreteAuthType`).
+
 ### Added
-- **`RegistryClient.forDelegation({ baseUrl, serviceCredential, accessToken, forwardedFor, orgSlug? })`** (mcp-uluops-ai P1b-1..P1b-3, spec §6.2, R1, R19, M4, R7-H2). A client for the remote MCP host acting for one user: every request carries `Authorization: Bearer ulsvc_…`, `X-Ulu-Access-Token: uloa_…` and, when given, `X-Forwarded-For`, to `baseUrl`. `orgSlug` is sent as `X-Org-Slug` on definition writes only, as on any client (a fixed org header on reads would hide public definitions). `baseUrl` is required in the type and at runtime, and is also the auth base URL, so no production URL is configured on the client. The options are read once (a snapshot) and only the allowed fields are used (the hardening ops-sdk 8.2.0 took in review p1a2-r1); it also accepts `timeout`, `retries`, `debug` and `onSecurityEvent`, and any other option throws `ClientRefusedError`. Construction does no I/O, and clients share no state, so the host builds one per call. `login()` refuses on a delegation client: its credentials are fixed. A present `orgSlug` is validated even when falsy: `''`, `null` or `false` throws `ClientRefusedError` rather than sending definition writes with no org (review p1b-r1; `RegistryHttpClient` itself checks and sends the org only when truthy).
-- **`RegistryDelegationOptions`** type; **`serviceCredential` and `accessToken`** on the low-level `HttpClientConfig` (`RegistryHttpClient`), passed to sdk-core.
+- **`RegistryClient.forDelegation({ baseUrl, serviceCredential, accessToken, forwardedFor, orgSlug? })`**, for the remote MCP host acting for one user. Every request carries `Authorization: Bearer ulsvc_…`, `X-Ulu-Access-Token: uloa_…` and, when given, `X-Forwarded-For`, to `baseUrl`.
+  - **Org:** `orgSlug` is sent as `X-Org-Slug` on definition writes only, as on any client (a fixed org header on reads would hide public definitions). A present but empty or non-string `orgSlug` (`''`, `null`, `false`) throws instead of sending the write with no org.
+  - **`baseUrl` is required**, in the type and at runtime, and is also the auth base URL, so no production URL is configured on the client.
+  - **Options:** also `timeout`, `retries`, `debug`, `onSecurityEvent`; anything else throws `ClientRefusedError`. Construction does no I/O and clients share no state: build one per call.
+  - **Fixed credentials:** `login()` throws `ClientRefusedError` on a delegation client.
+- **`RegistryDelegationOptions`** and **`ConcreteAuthType`** types; **`serviceCredential` and `accessToken`** on the low-level `HttpClientConfig` (`RegistryHttpClient`), passed to sdk-core.
+- **`createClientFromEnvironment()` warns when it finds no credentials**, naming where it looked and https://app.uluops.ai for a key. Before, the first request failed with an `UnauthorizedError` that named the env var but not where a key comes from.
 
 ### Changed
-- **`@uluops/sdk-core` 0.24.0 → 0.25.0** (exact pin).
-- **`getAuthType()` returns `ConcreteAuthType | null`**, adding `'service_credential'`. Type-level breaking for an exhaustive `switch` over `'api_key' | 'session'`.
+- **`getAuthType()` returns `ConcreteAuthType | null`**, adding `'service_credential'`. Type-level breaking for an exhaustive `switch` over `'api_key' | 'session'`; released as a minor because no runtime value changes for existing clients.
 - **`login()` on an API-key client throws `ClientRefusedError`** (same message) instead of a plain `Error`, so both login refusals carry one signal. `catch (e: Error)` and message matches are unaffected; `isClientRefusedError(e)` now matches it.
 - **The `RegistryClient` constructor refuses `serviceCredential` and `accessToken`** with `ClientRefusedError` naming `forDelegation`. Before, it would have dropped them silently (the constructor copies named fields only) and built an unauthenticated client.
+- **An empty `ULUOPS_ORG_SLUG` counts as unset** in `createClientFromEnvironment()`. Behaviour is unchanged (an empty value already sent no header); the rule is now stated instead of falling out of a truthy check.
+- **`@uluops/sdk-core` 0.24.0 → 0.25.0** (exact pin).
+- **Docs:** `retries` is documented as what it has always been, total attempts with the first try included (it was described as a retry count, so `retries: 1` read as one retry and meant none). The env table states the org-header rule as definition writes only, not "non-GET requests". The sections that followed `## License` moved into Versions, Users and Analytics; the browser CORS caveat is now in Quick Start; Automatic Retries comes before the hand-rolled retry example.
+
+### Why
+- Design record: mcp-uluops-ai spec §6.2 (R1, R19, M4, R7-H2, R13), checklist P1b-1..P1b-3; reviews tracker `-uluops-sdk-core` runs #15 and #17.
+- The options are read once (a snapshot) and only allowlisted fields are copied, the hardening ops-sdk 8.2.0 took in its review: a getter or Proxy on the caller's options could otherwise make validation and construction see different values.
+- `RegistryHttpClient` checks and sends the org only when truthy, so the empty-`orgSlug` refusal sits in `forDelegation`, where a per-call org decides which org a write lands in.
 
 ## [0.67.0] - 2026-12-14
 

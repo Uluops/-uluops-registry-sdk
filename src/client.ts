@@ -136,7 +136,7 @@ export interface RegistryClientConfig {
   authBaseUrl?: string;
   /** Request timeout in milliseconds (default: 30000) */
   timeout?: number;
-  /** Number of retries for transient errors (default: 3) */
+  /** Total attempts per request for transient errors, first try included (default: 3; 1 = no retry) */
   retries?: number;
   /** Enable debug logging */
   debug?: boolean;
@@ -164,26 +164,29 @@ export interface RegistryClientConfig {
 }
 
 /**
- * Options for {@link RegistryClient.forDelegation} (mcp-uluops-ai P1b-1, spec §6.2): the remote
- * MCP host calling the registry for one user.
+ * Options for {@link RegistryClient.forDelegation}: the remote MCP host calling the registry for
+ * one user.
  */
 export interface RegistryDelegationOptions {
-  /** Required (R7-H2): the registry API base URL, over loopback. Also used as the auth base URL. */
+  /**
+   * Required: the registry API base URL (the host's deployment calls it over loopback; the SDK does not
+   * enforce that). Also used as the auth base URL, so no production URL is configured.
+   */
   baseUrl: string;
   /** The host's `ulsvc_` service credential, sent as `Authorization: Bearer`. */
   serviceCredential: string;
   /** The user's `uloa_` access token, sent as `X-Ulu-Access-Token`. */
   accessToken: string;
-  /** The user's IPv4 address, sent as `X-Forwarded-For` (R13). */
+  /** The user's IPv4 address (dotted quad only), sent as `X-Forwarded-For`. */
   forwardedFor?: string;
   /**
-   * The per-call org (§6.1 item 4, R19), sent as `X-Org-Slug` on definition writes only, as on
-   * any client (M4): a fixed org header on reads would hide public definitions.
+   * The per-call org, sent as `X-Org-Slug` on definition writes only, as on any client: a fixed
+   * org header on reads would hide public definitions. Omit it for no org; `''` or `null` throws.
    */
   orgSlug?: string;
   /** Request timeout in ms. */
   timeout?: number;
-  /** Total attempts per request. */
+  /** Total attempts per request, first try included (1 = no retry). */
   retries?: number;
   /** Enable debug logging. */
   debug?: boolean;
@@ -231,8 +234,6 @@ export class RegistryClient {
      * Returns `{ definition, warnings }`; `warnings` are non-fatal notices (see
      * `PublishWarning`). A translation failure refuses the publish with 422 — it is
      * not a warning (registry-api 0.51.1+).
-     *
-     * **Breaking change in 0.29.0** — previously returned `Definition` directly.
      */
     publish: (type: DefinitionType, name: string, version: string) => Promise<PublishResult>;
     /** Deprecate a published definition with reason and optional replacement. */
@@ -439,21 +440,35 @@ export class RegistryClient {
   }
 
   /**
-   * A root client for the remote MCP host acting for one user (mcp-uluops-ai P1b-1, spec §6.2,
-   * R1, R19, M4). Every request carries `Authorization: Bearer ulsvc_…`, `X-Ulu-Access-Token`
+   * A root client for the remote MCP host acting for one user. Every request carries `Authorization: Bearer ulsvc_…`, `X-Ulu-Access-Token`
    * and, when given, `X-Forwarded-For`, to `baseUrl`. `orgSlug`, when given, is sent as
    * `X-Org-Slug` on definition writes only; reads never carry it.
    *
-   * `baseUrl` is required (R7-H2) and is also the auth base URL, so no production URL is
+   * `baseUrl` is required and is also the auth base URL, so no production URL is
    * configured on the root. Options are read once and only the allowlisted ones are used; any
    * other option throws. `login()` refuses on the root. Build one root per call: roots share no
-   * state.
+   * state. A 401 may be the user's token: the `auth_failure` event carries `accessTokenSent: true`.
    *
+   * @param options - See {@link RegistryDelegationOptions}. Credentials are the prefix plus at
+   *   least 16 base64url characters.
+   * @returns A client whose credentials are fixed.
+   * @example
+   * ```ts
+   * const client = RegistryClient.forDelegation({
+   *   baseUrl: 'http://127.0.0.1:3001/api/v1/registry',
+   *   serviceCredential: process.env.MCP_SERVICE_CREDENTIAL!,
+   *   accessToken: userAccessToken,
+   *   orgSlug: 'acme', // definition writes only
+   * });
+   * await client.definitions.list({ type: 'agent' });
+   * ```
    * @throws {ClientRefusedError} On a missing or malformed `baseUrl`, `serviceCredential`,
    *   `accessToken`, `forwardedFor` or `orgSlug`, or an option outside
    *   {@link RegistryDelegationOptions}.
    */
   static forDelegation(options: RegistryDelegationOptions): RegistryClient {
+    // Design record: mcp-uluops-ai spec §6.2 (R1, R19, M4 org on writes only, R7-H2 baseUrl
+    // required, R13 forwardedFor); checklist P1b-1..3; reviews tracker -uluops-sdk-core #15, #17.
     if (options === null || typeof options !== 'object') {
       throw new ClientRefusedError('forDelegation requires an options object');
     }
@@ -511,7 +526,8 @@ export class RegistryClient {
    * @param email - User email address
    * @param password - User password
    * @returns Session token and optional ISO 8601 expiry timestamp
-   * @throws {Error} If the client was constructed with API key auth (use session-based auth instead)
+   * @throws {ClientRefusedError} On an API-key client (use session-based auth instead) or a
+   *   {@link RegistryClient.forDelegation} client (its credentials are fixed). Nothing is sent.
    * @throws {UnauthorizedError} If credentials are invalid
    * @remarks After login, the client stores only the token — not the password. If the token expires
    * and automatic refresh fails, you must call `login()` again. Long-running processes should

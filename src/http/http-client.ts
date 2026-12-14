@@ -21,6 +21,7 @@ export type {
   SecurityEventType,
   SecurityEventHandler,
   AuthType,
+  ConcreteAuthType,
   AuthFailureEvent,
   RedirectRejectedEvent,
   TokenRefreshFailedEvent,
@@ -43,7 +44,7 @@ export interface HttpClientConfig {
   authBaseUrl?: string;
   /** Request timeout in milliseconds (default: 30000) */
   timeout?: number;
-  /** Number of retries for transient errors with exponential backoff (default: 3) */
+  /** Total attempts per request for transient errors, first try included, with exponential backoff (default: 3; 1 = no retry) */
   retries?: number;
   /** Enable debug logging to stderr */
   debug?: boolean;

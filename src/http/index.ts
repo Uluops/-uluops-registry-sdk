@@ -8,6 +8,7 @@ export type {
   SecurityEventType,
   SecurityEventHandler,
   AuthType,
+  ConcreteAuthType,
   AuthFailureEvent,
   RedirectRejectedEvent,
   TokenRefreshFailedEvent,
