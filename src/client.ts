@@ -27,6 +27,7 @@
 import { RegistryHttpClient } from './http/http-client.js';
 import type { SecurityEventHandler, ConcreteAuthType } from '@uluops/sdk-core/http';
 import { ClientRefusedError } from '@uluops/sdk-core/errors';
+import { validateShortString } from './config/validators.js';
 import { JwtSessionAuth } from './http/auth-strategy.js';
 import * as definitionsOps from './operations/definitions.js';
 import * as versionsOps from './operations/versions.js';
@@ -474,6 +475,10 @@ export class RegistryClient {
     if (typeof o.accessToken !== 'string') {
       throw new ClientRefusedError('forDelegation requires accessToken', { field: 'accessToken' });
     }
+    // Present means validated, even when falsy (review p1b-r1): the per-call org decides which
+    // org a definition write lands in, and RegistryHttpClient checks and sends it only when truthy,
+    // so '' or null would otherwise send the write with no org (the user's default) unrefused.
+    if (o.orgSlug !== undefined) validateShortString(o.orgSlug as string, 'orgSlug');
     const config: RegistryClientConfig = {
       baseUrl: o.baseUrl,
       authBaseUrl: o.baseUrl,
@@ -519,7 +524,7 @@ export class RegistryClient {
       );
     }
     if (this.getAuthType() === 'api_key') {
-      throw new Error(
+      throw new ClientRefusedError(
         'Cannot call login() on an API-key-authenticated client. Use session-based auth instead.'
       );
     }

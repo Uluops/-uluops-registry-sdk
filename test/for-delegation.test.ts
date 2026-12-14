@@ -102,6 +102,22 @@ describe('RegistryClient.forDelegation (P1b-1): headers and baseUrl', () => {
     expect(r.sent).toEqual([]);
     r.done();
   });
+
+  it('NC: a per-call X-Forwarded-For is refused; nothing sent', async () => {
+    const http = httpOf(RegistryClient.forDelegation(opts()));
+    const r = recorder();
+    await expect(http.request('GET', '/definitions', undefined, { headers: { 'x-forwarded-for': '198.51.100.1' } })).rejects.toThrow(ClientRefusedError);
+    expect(r.sent).toEqual([]);
+    r.done();
+  });
+
+  it('a per-call Authorization header is overwritten by the service credential, never sent', async () => {
+    const http = httpOf(RegistryClient.forDelegation(opts()));
+    const r = recorder();
+    await http.request('GET', '/definitions', undefined, { headers: { Authorization: 'Bearer ulr_smuggled_key_1234567890' } });
+    expect(r.sent[0]!.headers['authorization']).toBe(`Bearer ${SVC}`);
+    r.done();
+  });
 });
 
 describe('RegistryClient.forDelegation (P1b-1): orgSlug on writes only (M4)', () => {
@@ -130,17 +146,53 @@ describe('RegistryClient.forDelegation (P1b-1): orgSlug on writes only (M4)', ()
     r.done();
   });
 
-  it('NC: a stubbed always-org variant fails the list assertion', async () => {
+  /** The list assertion: a read through `client` carries the delegation headers and no org. */
+  async function listCarriesNoOrg(client: RegistryClient): Promise<void> {
+    const r = recorder();
+    try {
+      await client.definitions.list().catch(() => undefined);
+      expect(r.sent).toHaveLength(1);
+      expect(r.sent[0]!.headers['x-ulu-access-token']).toBe(UAT);
+      expect(r.sent[0]!.headers).not.toHaveProperty('x-org-slug');
+    } finally { r.done(); }
+  }
+
+  it('the list assertion passes on the real client with orgSlug', async () => {
+    await expect(listCarriesNoOrg(RegistryClient.forDelegation(opts({ orgSlug: 'acme' })))).resolves.toBeUndefined();
+  });
+
+  it('NC: the same list assertion FAILS on a stubbed always-org variant', async () => {
     const client = RegistryClient.forDelegation(opts({ orgSlug: 'acme' }));
     const http = httpOf(client);
     const orig = http.request.bind(http);
     // the variant: org on every request, as registry-sdk did through 0.56.x
     vi.spyOn(http, 'request').mockImplementation(((m: never, e: never, d: never, o: { headers?: Record<string, string> } = {}) =>
       orig(m, e, d, { ...o, headers: { ...o.headers, 'X-Org-Slug': 'acme' } } as never)) as never);
+    await expect(listCarriesNoOrg(client)).rejects.toThrow();
+  });
+
+  it.each([
+    ['publish (a definition write)', (c: RegistryClient) => c.definitions.publish('agent', 'a', '1.0.0'), 'acme'],
+    ['star (not a definition write, run #219)', (c: RegistryClient) => c.stars.star('agent', 'a'), undefined],
+    ['validate (not a definition write)', (c: RegistryClient) => c.validation.validate('agent', yaml), undefined],
+  ])('with orgSlug, %s: org header as the write rule says, beside the delegation headers', async (_l, call, org) => {
     const r = recorder();
-    await client.definitions.list().catch(() => undefined);
-    expect(r.sent[0]!.headers['x-org-slug']).toBe('acme'); // the list assertion above would fail on this variant
+    await call(RegistryClient.forDelegation(opts({ orgSlug: 'acme' }))).catch(() => undefined);
+    expect(r.sent).toHaveLength(1);
+    expect(r.sent[0]!.method).toBe('POST');
+    expect(r.sent[0]!.headers['x-ulu-access-token']).toBe(UAT);
+    expect(r.sent[0]!.headers['x-org-slug']).toBe(org);
     r.done();
+  });
+
+  it.each([['empty', ''], ['null', null], ['false', false], ['a number', 7]])(
+    'NC: a falsy or non-string orgSlug (%s) is refused, not treated as "no org"', (_l, v) => {
+      expect(() => RegistryClient.forDelegation({ ...opts(), orgSlug: v as unknown as string })).toThrow(ClientRefusedError);
+    },
+  );
+
+  it('orgSlug omitted (undefined) is allowed and sends no org', () => {
+    expect(() => RegistryClient.forDelegation(opts({ orgSlug: undefined }))).not.toThrow();
   });
 
   it('NC: an invalid orgSlug is refused at construction', () => {
@@ -149,53 +201,71 @@ describe('RegistryClient.forDelegation (P1b-1): orgSlug on writes only (M4)', ()
 });
 
 describe('RegistryClient.forDelegation (P1b-2): no shared state between delegation clients', () => {
+  type Factory = (o: RegistryDelegationOptions) => RegistryClient;
+
+  /** The independence assertion, run against a client factory. */
+  async function assertIndependent(factory: Factory): Promise<void> {
+    const a = factory(opts());
+    const b = factory(opts({ accessToken: UAT2 }));
+    const sent: Array<unknown> = [];
+    let n = 0;
+    const scope = nock(HOST).persist().get('/api/v1/registry/definitions').reply(function () {
+      sent.push(this.req.headers['x-ulu-access-token']);
+      // only the first response (a's) reports a nearly spent rate limit
+      return ++n === 1
+        ? [200, { data: [], total: 0 }, { 'x-ratelimit-limit': '100', 'x-ratelimit-remaining': '3', 'x-ratelimit-reset': '9999999999' }]
+        : [200, { data: [], total: 0 }];
+    });
+    try {
+      await a.definitions.list().catch(() => undefined);
+      await b.definitions.list().catch(() => undefined);
+      expect(sent).toEqual([UAT, UAT2]);
+      expect(httpOf(a).getAuthStrategy()).not.toBe(httpOf(b).getAuthStrategy());
+      expect(httpOf(a).getRateLimitInfo()?.remaining).toBe(3);
+      expect(httpOf(b).getRateLimitInfo()?.remaining).not.toBe(3);
+    } finally { scope.persist(false); nock.cleanAll(); }
+  }
+
   it('two clients carry their own users, strategies and rate-limit state', async () => {
-    const a = RegistryClient.forDelegation(opts());
-    const b = RegistryClient.forDelegation(opts({ accessToken: UAT2 }));
-    expect(httpOf(a)).not.toBe(httpOf(b));
-    expect(httpOf(a).getAuthStrategy()).not.toBe(httpOf(b).getAuthStrategy());
-    nock(HOST).get('/api/v1/registry/definitions').reply(200, { data: [], total: 0 }, { 'x-ratelimit-limit': '100', 'x-ratelimit-remaining': '3', 'x-ratelimit-reset': '9999999999' });
-    const r = recorder();
-    await a.definitions.list().catch(() => undefined);
-    await b.definitions.list().catch(() => undefined);
-    expect(httpOf(a).getRateLimitInfo()?.remaining).toBe(3);
-    expect(httpOf(b).getRateLimitInfo()?.remaining).not.toBe(3);
-    expect(r.sent.map((s) => s.headers['x-ulu-access-token'])).toEqual([UAT2]);
-    r.done();
+    await expect(assertIndependent((o) => RegistryClient.forDelegation(o))).resolves.toBeUndefined();
   });
 
-  it('NC: a stubbed variant that caches one client per credential shares state across users, and the test detects it', () => {
+  it('NC: the same assertion FAILS on a variant that caches one client per credential', async () => {
     const cache = new Map<string, RegistryClient>();
-    const cachedFactory = (o: RegistryDelegationOptions) => {
+    const cachedFactory: Factory = (o) => {
       const hit = cache.get(o.serviceCredential);
       if (hit) return hit;
       const c = RegistryClient.forDelegation(o);
       cache.set(o.serviceCredential, c);
       return c;
     };
-    const a = cachedFactory(opts());
-    const b = cachedFactory(opts({ accessToken: UAT2 }));
-    // the independence assertion from the test above fails on this variant
-    expect(httpOf(a)).toBe(httpOf(b));
+    await expect(assertIndependent(cachedFactory)).rejects.toThrow();
   });
 });
 
 describe('RegistryClient.forDelegation (P1b-3): construction does no I/O', () => {
-  it('1,000 constructions with fetch mocked to throw make no calls', () => {
+  type Factory = (o: RegistryDelegationOptions) => RegistryClient;
+
+  /** The no-I/O assertion: 1,000 constructions with fetch mocked to throw make no fetch call. */
+  function constructsWithoutFetch(factory: Factory): void {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => { throw new Error('no I/O allowed'); });
-    for (let i = 0; i < 1000; i++) RegistryClient.forDelegation(opts({ orgSlug: i % 2 ? 'acme' : undefined }));
-    expect(fetchSpy).not.toHaveBeenCalled();
+    try {
+      for (let i = 0; i < 1000; i++) factory(opts({ orgSlug: i % 2 ? 'acme' : undefined }));
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally { fetchSpy.mockRestore(); }
+  }
+
+  it('1,000 constructions make no calls', () => {
+    expect(() => constructsWithoutFetch((o) => RegistryClient.forDelegation(o))).not.toThrow();
   });
 
-  it('NC: a stubbed constructor that pre-warms with a fetch fails the test', () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => { throw new Error('no I/O allowed'); });
-    const prewarming = (o: RegistryDelegationOptions) => {
+  it('NC: the same assertion FAILS on a constructor that pre-warms with a fetch (even one that swallows the error)', () => {
+    const prewarming: Factory = (o) => {
       const c = RegistryClient.forDelegation(o);
-      try { void fetch(`${o.baseUrl}/health`); } catch { /* the mock throws */ }
+      try { void fetch(`${o.baseUrl}/health`); } catch { /* swallowed: only the call count can see it */ }
       return c;
     };
-    prewarming(opts());
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(() => constructsWithoutFetch(prewarming)).toThrow();
   });
 });
 
@@ -229,6 +299,15 @@ describe('RegistryClient.forDelegation: fixed credentials and the public constru
     expect(reads).toBe(1);
     expect(r.sent).toHaveLength(1);
     r.done();
+  });
+
+  it.each(['serviceCredential', 'accessToken'] as const)('a %s getter is read once', (key) => {
+    let reads = 0;
+    const o = { ...opts() } as Record<string, unknown>;
+    const value = o[key];
+    Object.defineProperty(o, key, { enumerable: true, get: () => { reads++; return value; } });
+    RegistryClient.forDelegation(o as unknown as RegistryDelegationOptions);
+    expect(reads).toBe(1);
   });
 
   it('a 401 surfaces as UnauthorizedError with no retry, and auth_failure says the token was sent', async () => {
