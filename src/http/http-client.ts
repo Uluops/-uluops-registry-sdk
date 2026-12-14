@@ -71,6 +71,17 @@ export interface HttpClientConfig {
    * construction. A per-request `X-Forwarded-For` header is always refused.
    */
   forwardedFor?: string;
+  /**
+   * The remote MCP host's `ulsvc_` service credential (mcp-uluops-ai R1), sent as
+   * `Authorization: Bearer` by sdk-core's `ServiceCredentialAuth`. Exclusive with the other
+   * credentials. `RegistryClient` takes it only through `RegistryClient.forDelegation`.
+   */
+  serviceCredential?: string;
+  /**
+   * The delegated user's `uloa_` access token, sent as `X-Ulu-Access-Token` (sdk-core 0.25.0).
+   * Requires `serviceCredential`. A caller-supplied `X-Ulu-Access-Token` header is refused.
+   */
+  accessToken?: string;
   /** Callback invoked when a session token is refreshed — use to persist the new token */
   onTokenRefresh?: (token: string) => void;
   /** Called when rate limit remaining drops below threshold (default: 10%) */
@@ -133,6 +144,8 @@ export class RegistryHttpClient extends HttpClient {
       onRetry: config.onRetry,
       onSecurityEvent: config.onSecurityEvent,
       forwardedFor: config.forwardedFor,
+      serviceCredential: config.serviceCredential,
+      accessToken: config.accessToken,
     };
     super(coreConfig);
     this.orgSlug = config.orgSlug;

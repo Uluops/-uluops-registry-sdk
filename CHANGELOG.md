@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-14
+
+### Added
+- **`RegistryClient.forDelegation({ baseUrl, serviceCredential, accessToken, forwardedFor, orgSlug? })`** (mcp-uluops-ai P1b-1..P1b-3, spec §6.2, R1, R19, M4, R7-H2). A client for the remote MCP host acting for one user: every request carries `Authorization: Bearer ulsvc_…`, `X-Ulu-Access-Token: uloa_…` and, when given, `X-Forwarded-For`, to `baseUrl`. `orgSlug` is sent as `X-Org-Slug` on definition writes only, as on any client (a fixed org header on reads would hide public definitions). `baseUrl` is required in the type and at runtime, and is also the auth base URL, so no production URL is configured on the client. The options are read once (a snapshot) and only the allowed fields are used (the hardening ops-sdk 8.2.0 took in review p1a2-r1); it also accepts `timeout`, `retries`, `debug` and `onSecurityEvent`, and any other option throws `ClientRefusedError`. Construction does no I/O, and clients share no state, so the host builds one per call. `login()` refuses on a delegation client: its credentials are fixed.
+- **`RegistryDelegationOptions`** type; **`serviceCredential` and `accessToken`** on the low-level `HttpClientConfig` (`RegistryHttpClient`), passed to sdk-core.
+
+### Changed
+- **`@uluops/sdk-core` 0.24.0 → 0.25.0** (exact pin).
+- **`getAuthType()` returns `ConcreteAuthType | null`**, adding `'service_credential'`. Type-level breaking for an exhaustive `switch` over `'api_key' | 'session'`.
+- **The `RegistryClient` constructor refuses `serviceCredential` and `accessToken`** with `ClientRefusedError` naming `forDelegation`. Before, it would have dropped them silently (the constructor copies named fields only) and built an unauthenticated client.
+
 ## [0.67.0] - 2026-12-14
 
 ### Added

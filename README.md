@@ -201,6 +201,28 @@ if (!isApiKey(key!)) {
 }
 ```
 
+### Delegation Root (remote MCP host)
+
+For the remote MCP host only: it calls the registry for one user with its `ulsvc_` service credential and that
+user's `uloa_` access token (sdk-core 0.25.0). Build one client per call.
+
+```typescript
+const client = RegistryClient.forDelegation({
+  baseUrl: 'http://127.0.0.1:3001/api/v1/registry', // required; also used as the auth base URL
+  serviceCredential: 'ulsvc_...',                    // Authorization: Bearer ulsvc_...
+  accessToken: 'uloa_...',                           // X-Ulu-Access-Token
+  forwardedFor: '203.0.113.9',                       // optional: X-Forwarded-For
+  orgSlug: 'acme',                                   // optional: X-Org-Slug on definition writes only
+});
+client.getAuthType(); // 'service_credential'
+```
+
+`orgSlug` follows the same rule as on any client: it goes on definition writes only, never on reads, so public
+definitions stay visible. The options are read once; anything outside `baseUrl`, `serviceCredential`,
+`accessToken`, `forwardedFor`, `orgSlug`, `timeout`, `retries`, `debug` and `onSecurityEvent` throws
+`ClientRefusedError`, as does a caller-supplied `X-Ulu-Access-Token` header. The public constructor refuses
+`serviceCredential` and `accessToken`, and `login()` refuses on a delegation root. Construction does no I/O.
+
 ### Credential Priority Chain
 
 When using `createClientFromEnvironment()` (see [Node.js Environment Discovery](#nodejs-environment-discovery)), credentials are loaded in the following order:

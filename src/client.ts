@@ -25,7 +25,8 @@
  */
 
 import { RegistryHttpClient } from './http/http-client.js';
-import type { SecurityEventHandler } from '@uluops/sdk-core/http';
+import type { SecurityEventHandler, ConcreteAuthType } from '@uluops/sdk-core/http';
+import { ClientRefusedError } from '@uluops/sdk-core/errors';
 import { JwtSessionAuth } from './http/auth-strategy.js';
 import * as definitionsOps from './operations/definitions.js';
 import * as versionsOps from './operations/versions.js';
@@ -160,6 +161,44 @@ export interface RegistryClientConfig {
    */
   forwardedFor?: string;
 }
+
+/**
+ * Options for {@link RegistryClient.forDelegation} (mcp-uluops-ai P1b-1, spec §6.2): the remote
+ * MCP host calling the registry for one user.
+ */
+export interface RegistryDelegationOptions {
+  /** Required (R7-H2): the registry API base URL, over loopback. Also used as the auth base URL. */
+  baseUrl: string;
+  /** The host's `ulsvc_` service credential, sent as `Authorization: Bearer`. */
+  serviceCredential: string;
+  /** The user's `uloa_` access token, sent as `X-Ulu-Access-Token`. */
+  accessToken: string;
+  /** The user's IPv4 address, sent as `X-Forwarded-For` (R13). */
+  forwardedFor?: string;
+  /**
+   * The per-call org (§6.1 item 4, R19), sent as `X-Org-Slug` on definition writes only, as on
+   * any client (M4): a fixed org header on reads would hide public definitions.
+   */
+  orgSlug?: string;
+  /** Request timeout in ms. */
+  timeout?: number;
+  /** Total attempts per request. */
+  retries?: number;
+  /** Enable debug logging. */
+  debug?: boolean;
+  /** Security telemetry; a 401 here carries `accessTokenSent: true`. */
+  onSecurityEvent?: SecurityEventHandler;
+}
+
+const DELEGATION_OPTION_KEYS: ReadonlySet<string> = new Set([
+  'baseUrl', 'serviceCredential', 'accessToken', 'forwardedFor', 'orgSlug', 'timeout', 'retries', 'debug', 'onSecurityEvent',
+]);
+
+/**
+ * The delegation pair for the {@link RegistryClient} being constructed by `forDelegation`, set only
+ * for the synchronous span of that one `new`. The public constructor refuses the pair otherwise.
+ */
+let pendingDelegation: { serviceCredential: string; accessToken: string } | null = null;
 
 /**
  * Main client for the UluOps Registry API
@@ -364,11 +403,25 @@ export class RegistryClient {
   };
 
   constructor(config: RegistryClientConfig = {}) {
+    const delegation = pendingDelegation;
+    pendingDelegation = null;
+    if (delegation === null) {
+      const keys = (['serviceCredential', 'accessToken'] as const).filter(
+        (k) => (config as Record<string, unknown>)[k] !== undefined
+      );
+      if (keys.length > 0) {
+        throw new ClientRefusedError(
+          `${keys.join(' and ')} cannot be passed to the RegistryClient constructor; use RegistryClient.forDelegation()`,
+          { field: keys[0] }
+        );
+      }
+    }
+    this.delegationRoot = delegation !== null;
     this.configTimeout = config.timeout;
     this.configOnTokenRefresh = config.onTokenRefresh;
     this.configOnSecurityEvent = config.onSecurityEvent;
     this.configForwardedFor = config.forwardedFor;
-    this.http = this.createHttpClient(config);
+    this.http = this.createHttpClient(config, delegation);
     this.definitions = this.bindDefinitions();
     this.versions = this.bindVersions();
     this.validation = this.bindValidation();
@@ -383,6 +436,64 @@ export class RegistryClient {
     this.analytics = this.bindAnalytics();
     this.languages = this.bindLanguages();
   }
+
+  /**
+   * A root client for the remote MCP host acting for one user (mcp-uluops-ai P1b-1, spec §6.2,
+   * R1, R19, M4). Every request carries `Authorization: Bearer ulsvc_…`, `X-Ulu-Access-Token`
+   * and, when given, `X-Forwarded-For`, to `baseUrl`. `orgSlug`, when given, is sent as
+   * `X-Org-Slug` on definition writes only; reads never carry it.
+   *
+   * `baseUrl` is required (R7-H2) and is also the auth base URL, so no production URL is
+   * configured on the root. Options are read once and only the allowlisted ones are used; any
+   * other option throws. `login()` refuses on the root. Build one root per call: roots share no
+   * state.
+   *
+   * @throws {ClientRefusedError} On a missing or malformed `baseUrl`, `serviceCredential`,
+   *   `accessToken`, `forwardedFor` or `orgSlug`, or an option outside
+   *   {@link RegistryDelegationOptions}.
+   */
+  static forDelegation(options: RegistryDelegationOptions): RegistryClient {
+    if (options === null || typeof options !== 'object') {
+      throw new ClientRefusedError('forDelegation requires an options object');
+    }
+    // One read of the caller's object (no getter or Proxy trap runs after validation).
+    const o: Record<string, unknown> = { ...options };
+    const unknown = Object.keys(o).filter((k) => !DELEGATION_OPTION_KEYS.has(k));
+    if (unknown.length > 0) {
+      throw new ClientRefusedError(
+        `forDelegation does not accept ${unknown.join(', ')}; a delegation root carries only the service credential, the user's access token, forwardedFor and orgSlug`,
+        { field: unknown[0] }
+      );
+    }
+    if (typeof o.baseUrl !== 'string' || o.baseUrl === '') {
+      throw new ClientRefusedError('forDelegation requires baseUrl: a delegation root has no default API URL', { field: 'baseUrl' });
+    }
+    if (typeof o.serviceCredential !== 'string') {
+      throw new ClientRefusedError('forDelegation requires serviceCredential', { field: 'serviceCredential' });
+    }
+    if (typeof o.accessToken !== 'string') {
+      throw new ClientRefusedError('forDelegation requires accessToken', { field: 'accessToken' });
+    }
+    const config: RegistryClientConfig = {
+      baseUrl: o.baseUrl,
+      authBaseUrl: o.baseUrl,
+      forwardedFor: o.forwardedFor as string | undefined,
+      orgSlug: o.orgSlug as string | undefined,
+      timeout: o.timeout as number | undefined,
+      retries: o.retries as number | undefined,
+      debug: o.debug as boolean | undefined,
+      onSecurityEvent: o.onSecurityEvent as SecurityEventHandler | undefined,
+    };
+    pendingDelegation = { serviceCredential: o.serviceCredential, accessToken: o.accessToken };
+    try {
+      return new RegistryClient(config);
+    } finally {
+      pendingDelegation = null;
+    }
+  }
+
+  /** True on a {@link forDelegation} root, whose credentials are fixed. */
+  private readonly delegationRoot: boolean;
 
   // ============================================
   // SESSION MANAGEMENT
@@ -402,6 +513,11 @@ export class RegistryClient {
    * catch auth errors and re-authenticate.
    */
   async login(email: string, password: string): Promise<LoginResult> {
+    if (this.delegationRoot) {
+      throw new ClientRefusedError(
+        'login() is not available on a delegation root: its service credential and access token are fixed (build a new root per user)'
+      );
+    }
     if (this.getAuthType() === 'api_key') {
       throw new Error(
         'Cannot call login() on an API-key-authenticated client. Use session-based auth instead.'
@@ -475,8 +591,12 @@ export class RegistryClient {
     this.clearLocalSession();
   }
 
-  private createHttpClient(config: RegistryClientConfig): RegistryHttpClient {
+  private createHttpClient(
+    config: RegistryClientConfig,
+    delegation: { serviceCredential: string; accessToken: string } | null,
+  ): RegistryHttpClient {
     return new RegistryHttpClient({
+      ...(delegation ?? {}),
       baseUrl: config.baseUrl,
       authBaseUrl: config.authBaseUrl,
       timeout: config.timeout,
@@ -646,9 +766,9 @@ export class RegistryClient {
 
   /**
    * Get the authentication type being used
-   * @returns 'api_key', 'session', or null if not authenticated
+   * @returns 'api_key', 'session', 'service_credential' (a {@link forDelegation} root), or null
    */
-  getAuthType(): 'api_key' | 'session' | null {
+  getAuthType(): ConcreteAuthType | null {
     const strategy = this.http.getAuthStrategy();
     return strategy ? strategy.getType() : null;
   }

@@ -21,7 +21,7 @@
  */
 
 // Main client
-export { RegistryClient, type RegistryClientConfig } from './client.js';
+export { RegistryClient, type RegistryClientConfig, type RegistryDelegationOptions } from './client.js';
 export type { LoginResult } from './types/responses.js';
 
 // HTTP layer (for advanced use cases)
