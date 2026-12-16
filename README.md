@@ -298,7 +298,7 @@ const client = new RegistryClient({
 
   // Callbacks
   onTokenRefresh: (token) => { /* handle token refresh */ },
-  onRateLimitApproaching: (info) => {
+  onRateLimitApproaching: (info) => {  // info: RateLimitInfo (exported from the package root)
     console.warn(`Rate limit: ${info.remaining}/${info.limit} remaining, resets ${info.reset}`);
   },
   rateLimitThreshold: 0.1,  // Fire when <10% remaining (default)
@@ -1185,7 +1185,7 @@ if (r.scaffolding === false && r.declaredOutputShape === false) {
   `/validate` returning `valid: false` for that YAML: `legacy` demotes some errors the fresh gate
   keeps (schema conditions the pre-v1.20 baseline did not raise, and failure-mode labels outside the
   taxonomy); rule-layer errors stay errors in both. Check `validation.mode` to tell which grammar you hold.
-- `closure`: `{ mode, demoted, legacyWording }`. `legacyWording` is set (`unknown-keys` or
+- `closure` (type `RenderClosure`): `{ mode, demoted, legacyWording }`. `legacyWording` is set (`unknown-keys` or
   `some-errors`) exactly when the render carries the legacy stamp. It says which **regime** a render
   ran in. To ask whether two renders are the same, compare `legacyWording` (the registry compares
   only this field; `mode` and `demoted` are reported, not compared). To ask whether the **bytes** are
