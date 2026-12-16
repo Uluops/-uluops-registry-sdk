@@ -36,7 +36,8 @@ const { definitions: agents } = await client.definitions.list({ type: 'agent' })
 // Get a specific definition (latest published version; pass a version to pin one)
 const def = await client.definitions.get('agent', 'code-validator');
 
-// Create a new definition
+// Create a new draft definition. `yaml` is a complete ADL document; this one is abbreviated,
+// so check yours with client.validation.validate('agent', yaml) before creating.
 const newDef = await client.definitions.create('agent', 'my-agent', {
   yaml: 'agent:\n  interface:\n    name: my-agent\n    version: 1.0.0',
 });
@@ -57,6 +58,8 @@ function createBrowserClient(sessionToken: string): RegistryClient {
 > **CORS:** browser calls to the registry API fail unless they go through a same-origin proxy on your backend; see [Browser Usage](#browser-usage).
 
 > **Security:** Never hardcode API keys in source code. Use environment variables, secret managers, or server-side proxies to inject credentials at runtime.
+
+**Next steps:** [Error Handling](#error-handling) (check `isClientRefusedError` first), [Definitions](#definitions-clientdefinitions), [Render](#render-clientrender), and [Environment Variables](#environment-variables).
 
 ## Table of Contents
 
@@ -201,37 +204,7 @@ if (!isApiKey(key!)) {
 }
 ```
 
-### Delegation Root (remote MCP host)
-
-For the remote MCP host only: it calls the registry for one user with its `ulsvc_` service credential and that
-user's `uloa_` access token. Build one client per call.
-
-```typescript
-import { RegistryClient } from '@uluops/registry-sdk';
-
-const client = RegistryClient.forDelegation({
-  baseUrl: 'http://127.0.0.1:3001/api/v1/registry',         // required; also used as the auth base URL
-  serviceCredential: process.env.MCP_SERVICE_CREDENTIAL!,   // Authorization: Bearer ulsvc_…
-  accessToken: userAccessToken,                             // X-Ulu-Access-Token (uloa_…)
-  forwardedFor: '203.0.113.9',                              // optional: X-Forwarded-For
-  orgSlug: 'acme',                                          // optional: X-Org-Slug on definition writes only
-});
-client.getAuthType(); // 'service_credential'
-```
-
-- **A 401 may be the user's token, not your credential.** The `auth_failure` security event carries
-  `accessTokenSent: true` on a delegation client.
-- **`orgSlug`** follows the rule for every client: definition writes only, never reads, so public definitions stay
-  visible. Omitted, a write goes unqualified and the registry resolves the org. A present but empty or non-string
-  value (`''`, `null`) throws rather than meaning "no org".
-- **Credential format.** Both values are the prefix followed by at least 16 base64url characters; anything else
-  throws `ClientRefusedError`, which names the field and never echoes the value. `baseUrl` is not required to be
-  loopback; that is the host's deployment rule.
-- **Accepted options:** `baseUrl`, `serviceCredential`, `accessToken`, `forwardedFor`, `orgSlug`, `timeout`,
-  `retries`, `debug`, `onSecurityEvent` (see `RegistryDelegationOptions`). Anything else throws, as does a
-  caller-supplied `X-Ulu-Access-Token` header.
-- **Fixed credentials.** The public constructor refuses `serviceCredential` and `accessToken`, and `login()` refuses
-  on a delegation client. Construction does no I/O.
+Running the remote MCP host? Its per-user delegation client is under [Delegation Root](#delegation-root-remote-mcp-host) in Advanced Usage.
 
 ### Credential Priority Chain
 
@@ -370,7 +343,7 @@ The registry SDK runs a separate `authBaseUrl` (login/refresh delegates to the o
 | Method | Returns | Description |
 |--------|---------|-------------|
 | `isAuthenticated()` | `boolean` | Check if credentials are configured and valid |
-| `getAuthType()` | `'api_key' \| 'session' \| 'service_credential' \| null` | The authentication strategy in use (type exported as `ConcreteAuthType`). `'service_credential'` (a delegation client) is new in 0.68.0: an exhaustive `switch` needs a case for it |
+| `getAuthType()` | `'api_key' \| 'session' \| 'service_credential' \| null` | The authentication strategy in use (type exported as `ConcreteAuthType`). **An exhaustive `switch` needs a `'service_credential'` case** (a delegation client; new in 0.68.0) |
 | `login(email, password)` | `Promise<LoginResult>` | Login with email/password via the ops API. Throws `ClientRefusedError` on an API-key or delegation client |
 | `clearLocalSession()` | `void` | Clear the local session token (no server-side revocation) |
 | `getHttpClient()` | `RegistryHttpClient` | Access the underlying HTTP client for custom requests |
@@ -384,25 +357,6 @@ Manage AI workflow definitions (agents, commands, workflows, pipelines).
 #### `list(query?)`
 
 List definitions with optional filters.
-
-Use `{ name: 'code-validator' }` for exact identifier matching, or
-`{ name: 'code-', match: 'prefix' }` for a literal prefix. Punctuation, quotes,
-`%`, `_`, and backslashes are preserved as data. `name` cannot be combined with
-`search` or `match: 'text'`. Explicit text search uses
-`{ search: 'validation', match: 'text' }`; explicit text queries require 1–100 printable ASCII characters before trimming and cannot be blank.
-
-Keyword terms of at least three characters after sanitization use FULLTEXT over
-`name`, `display_name`, and `description`. Short original searches fall back to
-`name`/`display_name`; longer searches whose sanitized terms are shorter than
-three characters fall back across those fields plus `description`. Tags remain
-an independent OR-any filter. A row may include numeric `relevance` for actual
-FULLTEXT matches; legacy and identifier results need not include a score.
-
-Every operation with `name` or explicit `match` fetches `/capabilities` and requires
-`contracts.definitionSearch` to advertise `name-v1`. Unsupported, missing or
-malformed support throws `UnsupportedDefinitionSearchContractError` from
-`@uluops/registry-sdk/errors` before the list request, with no fallback. Capability
-authentication and transport errors remain intact. Legacy search does not negotiate.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -418,12 +372,12 @@ authentication and transport errors remain intact. Legacy search does not negoti
 | `isFork` | `boolean` | `true` = only forks, `false` = only originals |
 | `authorshipType` | `AuthorshipType` | Filter by authorship ('human', 'agent', 'collaborative', 'automated') |
 | `agentType` | `AgentType` | Filter by agent type |
-| `tier` | `Tier` | Filter by subscription tier |
+| `tier` | `Tier` | Filter by **authorship provenance** (`'user'` community, `'org'` organization-endorsed, `'pro'` UluOps-curated). Not a subscription tier: `SubscriptionTier` also has `'pro'`, so `tier: 'pro'` type-checks but returns curated definitions, not paid-plan content |
 | `sortBy` | `SortField` | Sort field — `'name'`, `'createdAt'`, `'updatedAt'`, `'executionCount'` (total runs), `'uniqueExecutionCount'` (distinct users) |
 | `sortOrder` | `SortOrder` | 'asc' or 'desc' |
 | `limit` | `number` | Max results (default: 50, max: 200) |
 | `offset` | `number` | Pagination offset |
-| `include` | `ListDefinitionsInclude[]` | Derived per-row fields, off by default. Only value: `'epistemicNature'` (needs a registry-api from 2026-12-08 or later). Any other value throws `ClientRefusedError` before a request. |
+| `include` | `ListDefinitionsInclude[]` | Derived per-row fields, off by default. Only value: `'epistemicNature'` (needs a registry-api from 2026-12-08 or later). Any other value throws `ClientRefusedError` before a request. The accepted set is exported as `LIST_DEFINITIONS_INCLUDES`. |
 
 ```typescript
 const agents = await client.definitions.list({
@@ -432,6 +386,29 @@ const agents = await client.definitions.list({
   limit: 20,
 });
 ```
+
+**Search modes.** Use `{ name: 'code-validator' }` for exact identifier matching, or
+`{ name: 'code-', match: 'prefix' }` for a literal prefix. Punctuation, quotes,
+`%`, `_`, and backslashes are preserved as data. `name` cannot be combined with
+`search` or `match: 'text'`. Explicit text search uses
+`{ search: 'validation', match: 'text' }`; explicit text queries require 1–100 printable ASCII characters before trimming and cannot be blank.
+
+Every operation with `name` or explicit `match` fetches `/capabilities` and requires
+`contracts.definitionSearch` to advertise `name-v1`. Unsupported, missing or
+malformed support throws `UnsupportedDefinitionSearchContractError` from
+`@uluops/registry-sdk/errors` before the list request, with no fallback. Capability
+authentication and transport errors remain intact. Legacy search does not negotiate.
+
+<details><summary>How keyword search matches (server behaviour)</summary>
+
+Keyword terms of at least three characters after sanitization use FULLTEXT over
+`name`, `display_name`, and `description`. Short original searches fall back to
+`name`/`display_name`; longer searches whose sanitized terms are shorter than
+three characters fall back across those fields plus `description`. Tags remain
+an independent OR-any filter. A row may include numeric `relevance` for actual
+FULLTEXT matches; legacy and identifier results need not include a score.
+
+</details>
 
 **List items carry risk scalars**: each `DefinitionListItem`
 includes `riskLevel`, `scanStatus`, and `deepStatus` — the safety verdict
@@ -589,17 +566,12 @@ at publish time. It is `undefined`/`null` when the version has not been scanned.
 All safety types are exported from the package root and from
 `@uluops/registry-sdk/types`.
 
-> **Gate on `isVerdictTrustworthy` before trusting the verdict.** A profile whose
-> sync scan *failed to complete* still carries `aggregateRiskLevel: 'none'` — but
-> that `'none'` is a sentinel meaning "could not determine", **not** a clean
-> verdict. The same applies when the background *deep analysis errored*
-> (`deep.status: 'error'`): the aggregate stays at the sync level, so a
-> sync-clean definition whose deep audit crashed would read as clean. Reading
-> `aggregateRiskLevel` directly would render either crash as safe. The exported
-> `isVerdictTrustworthy(profile)` predicate returns `false` for a failed sync
-> scan (`scanStatus: 'failed'`), an errored deep analysis (`deep.status:
-> 'error'`), or an absent profile — treat those as "not fully analyzed", never
-> as clean. (`deep: null` — skipped or not yet run — stays trusted.)
+> **Gate on `isVerdictTrustworthy(profile)` before trusting the verdict.** It
+> returns `false` when the sync scan failed (`scanStatus: 'failed'`), the deep
+> analysis errored (`deep.status: 'error'`), or there is no profile. In the first
+> two cases `aggregateRiskLevel` still reads `'none'`, but that is a sentinel for
+> "could not determine", not a clean verdict. `deep: null` (skipped or not yet
+> run) stays trusted.
 
 ```typescript
 import {
@@ -623,7 +595,7 @@ if (!isVerdictTrustworthy(def.riskProfile)) {
 
 | `riskProfile` field | Type | Description |
 |---------------------|------|-------------|
-| `aggregateRiskLevel` | `RiskLevel` (`'none' \| 'medium' \| 'high'`) | Combined risk across sync + deep analysis. A **sentinel** (`'none'`), not a verdict, when `scanStatus` is `'failed'` or `deep.status` is `'error'` — gate with `isVerdictTrustworthy`. |
+| `aggregateRiskLevel` | `RiskLevel` (`'none' \| 'medium' \| 'high'`) | Combined risk across sync + deep analysis. Read it only after `isVerdictTrustworthy` (above). |
 | `scanStatus` | `'complete' \| 'failed'` (optional) | Sync scan outcome. Absent on legacy rows → treat as `'complete'`. When `'failed'`, the verdict could not be determined. |
 | `scanFailedReason` | `'parse_error' \| 'timeout' \| 'internal'` (optional) | Present when `scanStatus === 'failed'`. |
 | `sync` | `SyncScanResult` | Synchronous publish-time scan: `capabilities`, `signals[]`, `riskLevel` |
@@ -634,10 +606,7 @@ Risk levels are `none`, `medium`, or `high` — there is deliberately no `low`
 (a signal always means something). Risk reflects *evidence of misuse*, not
 capability count or provenance.
 
-**At the list grain**, the same verdict travels as three flat
-scalars on `DefinitionListItem` — `riskLevel`, `scanStatus`, `deepStatus` —
-gated by `isListVerdictTrustworthy(item)` (the list-grain twin of
-`isVerdictTrustworthy`). The full `riskProfile` remains a detail-fetch field.
+**At the list grain** the verdict travels as `riskLevel`, `scanStatus` and `deepStatus` on each `DefinitionListItem`; see [`list(query?)`](#listquery) and gate with `isListVerdictTrustworthy(item)`.
 
 ---
 
@@ -652,7 +621,7 @@ List all versions of a definition. Each item carries per-version author identity
 and `provenance` (the version's contributor record) — so the version history tells
 the full authorship story even when different org members published different versions.
 Items also carry `status` (`draft`/`published`/`deprecated`, registry API ≥0.54.0) —
-so you can finally tell which version is live without a per-version lookup.
+which shows which version is live without a per-version lookup.
 
 ```typescript
 const { versions } = await client.versions.list('agent', 'code-validator', {
@@ -668,9 +637,7 @@ for (const v of versions) {
 
 Compare two versions showing changes. The response shape depends on the `format` option:
 
-Select `diffContract: 'combined-v1'` with `format: 'unified'` for an applicable patch;
-add `full: true` for exact `sourceYaml`/`targetYaml` alongside it. See
-[combined unified version diffs](#combined-unified-version-diffs) for an example.
+For an applicable patch, see [combined unified version diffs](#combined-unified-version-diffs).
 
 ```typescript
 // Section-level summary (default)
@@ -838,7 +805,7 @@ if (check.canFork) {
 
 Get the fork lineage for a definition. Returns `{ isFork, fork, source, sourceAvailable, chain, depth, root }` — if the definition is a fork, `fork` is the fork record and `source` is a slim summary of the **live** source definition.
 
-On registry API ≥0.54.0 the response also carries the **full ancestry in one call**: `chain` (one entry per ancestor, immediate parent first, root last — each with the durable fork-record snapshot plus the live source summary when that ancestor still exists), `depth` (chain length), and `root` (the fork tree's origin, `null` if deleted). No more one-round-trip-per-level walking.
+On registry API ≥0.54.0 the response also carries the **full ancestry in one call**: `chain` (one entry per ancestor, immediate parent first, root last — each with the durable fork-record snapshot plus the live source summary when that ancestor still exists), `depth` (chain length), and `root` (the fork tree's origin, `null` if deleted).
 
 `source` becomes `null` (and `sourceAvailable` becomes `false`) once the source is deleted. The origin is still readable from the durable snapshot on the fork record — `fork.sourceType` / `fork.sourceName` / `fork.sourceVersion` — captured at fork time and surviving source deletion (registry API ≥ V1 `2026-06-16`).
 
@@ -1141,8 +1108,6 @@ console.log(users['id1']?.username);
 console.log(users['nonexistent-id']); // null
 ```
 
-To learn which ids were found and which were missing, use the envelope form (see [Batch user lookup metadata](#batch-user-lookup-metadata)).
-
 #### Batch user lookup metadata
 
 `client.users.batch(ids)` returns the existing user map. Opt into omissions with
@@ -1163,7 +1128,7 @@ Get rendered definition output.
 
 #### `get(type, name, version, options?)`
 
-Get the fully rendered/resolved definition. Pass `"latest"` as the version to resolve to the most recent published version.
+Get the fully rendered/resolved definition. Pass `"latest"` as the version to resolve to the most recent published version. Only `render.get` accepts the literal `"latest"`; other calls (`definitions.get`, `stars`, …) take the latest version when you omit the argument and refuse `"latest"` with `ClientRefusedError`.
 
 ```typescript
 // Get latest published version
@@ -1178,11 +1143,6 @@ const core = await client.render.get('agent', 'code-validator', 'latest', {
 
 // Get specific version
 const specific = await client.render.get('agent', 'code-validator', '1.5.0');
-
-// With render profile (optional: 'core' or 'uluops-full')
-const full = await client.render.get('agent', 'code-validator', 'latest', {
-  renderProfile: 'uluops-full',
-});
 
 // Multi-target render (for OpenCode, Codex, Gemini adapters)
 const adapted = await client.render.get('agent', 'code-validator', 'latest', {
@@ -1202,7 +1162,21 @@ The result also carries the renderer fields registry-api returns.
 - `renderStack`: `{ factory, nunjucks, yaml }`.
 - On ADL renders, `resolvedProfile`, `scaffolding` and `declaredOutputShape`.
 
-**ADL v1.20 closure fields** (absent from a registry-api that predates them):
+**Pin a `core` hash on `(definition version, renderStack)`**, never on `promptHash` alone:
+a lockfile change in the factory's `nunjucks`/`yaml` moves bytes under an unchanged factory
+version. `scaffolding: false` means the render is declared-only. Under it,
+`declaredOutputShape: false` means the agent declares no output contract.
+
+```typescript
+const r = await client.render.get('agent', 'code-validator', 'latest', { renderProfile: 'core' });
+const pinKey = `${'1.5.0'}|${r.renderStack?.factory}|${r.renderStack?.nunjucks}|${r.renderStack?.yaml}`;
+if (r.scaffolding === false && r.declaredOutputShape === false) {
+  // free-form agent: supply your own output contract
+}
+```
+
+<details><summary><b>ADL v1.20 closure fields</b> (<code>validation</code>, <code>closure</code>; absent from a registry-api that predates them)</summary>
+
 - `validation`: the render's own validation, grouped by code, key, severity and demotion
   (`{ mode, schemaVersion, valid, demoted, groups[] }`, each group with at most ten `paths` and a
   full `count`). It never appears in `warnings`. On `/render` a stored agent re-renders under
@@ -1226,22 +1200,15 @@ The result also carries the renderer fields registry-api returns.
 
 All string vocabularies in these objects are open strings, for the reason given under `validate`.
 
-**Pin a `core` hash on `(definition version, renderStack)`**, never on `promptHash` alone:
-a lockfile change in the factory's `nunjucks`/`yaml` moves bytes under an unchanged factory
-version. `scaffolding: false` means the render is declared-only. Under it,
-`declaredOutputShape: false` means the agent declares no output contract.
-
-```typescript
-const r = await client.render.get('agent', 'code-validator', 'latest', { renderProfile: 'core' });
-const pinKey = `${'1.5.0'}|${r.renderStack?.factory}|${r.renderStack?.nunjucks}|${r.renderStack?.yaml}`;
-if (r.scaffolding === false && r.declaredOutputShape === false) {
-  // free-form agent: supply your own output contract
-}
-```
+</details>
 
 #### `preview(type, body)`
 
 Preview render without saving.
+
+> **Needs the `publisher` role** on a registry-api that serves the ADL v1.20 closure fields: preview
+> resolves the caller's org (personal unless one is named), checks membership and answers 403 to a
+> caller without `publisher`.
 
 ```typescript
 const preview = await client.render.preview('agent', {
@@ -1269,9 +1236,7 @@ Each entry of `dependencyBlockers` / `dependencyWarnings` is a `DependencyFindin
 `DEPENDENCY_LIMIT_EXCEEDED`), `reason`, `severity`, `dependencyClass` (`requires` blocks,
 `recommends` warns), `ref` (`{ type, name, version }`, `null` when the reference could not be
 parsed), `paths` (where the YAML names it), `context`, `target` (the referenced version's
-`{ version, status }`, when found) and `message`. **That deploy also changes who may call preview:** it resolves the caller's org (personal
-unless one is named), checks membership and requires the `publisher` role, and answers 403
-otherwise.
+`{ version, status }`, when found) and `message`.
 
 ### Analytics (`client.analytics`)
 
@@ -1356,7 +1321,8 @@ Get versions grouped by translator version with aggregate metrics.
 ```typescript
 const translation = await client.analytics.getTranslation('agent', 'code-validator');
 for (const group of translation.groups) {
-  console.log(`${group.translatorVersion}: ${group.aggregateMetrics.avgPassRate}%`);
+  const rate = group.aggregateMetrics.avgPassRate; // fraction 0–1, rounded to one decimal
+  console.log(`${group.translatorVersion}: ${rate === null ? 'n/a' : `${Math.round(rate * 100)}%`}`);
 }
 ```
 
@@ -1367,7 +1333,8 @@ Compare effectiveness across 2-5 definition versions side-by-side.
 ```typescript
 const cmp = await client.analytics.compare('agent', 'code-validator', ['1.0.0', '1.1.0', '1.2.0']);
 for (const v of cmp.versions) {
-  console.log(`${v.version}: pass=${v.passRate}%, health=${v.healthScore}`);
+  const pass = v.passRate === null ? 'n/a' : `${Math.round(v.passRate * 100)}%`; // passRate is 0–1
+  console.log(`${v.version}: pass=${pass}, health=${v.healthScore}`);
 }
 ```
 
@@ -1377,7 +1344,7 @@ Get structural diff combined with metric deltas between two versions. Deltas are
 
 ```typescript
 const impact = await client.analytics.getDiffImpact('agent', 'code-validator', '1.0.0', '1.1.0');
-console.log(impact.deltas.passRateDelta); // 15
+console.log(impact.deltas.passRateDelta); // 0.2 (fraction scale, rounded to one decimal: +20 points)
 console.log(impact.caveats); // ['OBSERVATIONAL: ...']
 ```
 
@@ -1403,6 +1370,8 @@ These variables are read by `createClientFromEnvironment()` and `loadConfig()` f
 | `ULUOPS_REGISTRY_URL` | Registry API base URL (`baseUrl`) | `https://api.uluops.ai/api/v1/registry`; `http://localhost:3001/api/v1` when `NODE_ENV=development` |
 | `ULUOPS_AUTH_URL` | Ops API base URL for `login()` / token refresh (`authBaseUrl`); the registry has no auth endpoints of its own | `https://api.uluops.ai/api/v1`; `http://localhost:3100/api/v1` when `NODE_ENV=development` |
 | `ULUOPS_DEBUG` | Enable debug logging | `false` |
+
+> **`NODE_ENV=development` switches both defaults to localhost.** If your own app runs in development mode against the hosted registry, set `ULUOPS_REGISTRY_URL` and `ULUOPS_AUTH_URL` explicitly.
 
 <a id="orgslug-scopes-definition-writes"></a>
 **`orgSlug` scopes definition writes, not reads.** The client sends `X-Org-Slug`
@@ -1485,25 +1454,35 @@ The SDK provides a typed error hierarchy so you can catch and recover from speci
 | Error | Status | When It Happens |
 |-------|--------|-----------------|
 | `ValidationError` | 400 | The API rejected the request: invalid params, missing fields |
-| `ClientRefusedError` | 400 (not sent) | Refused before sending: any argument check this SDK makes (type, name, version, reference, UUID, YAML size, limit/offset, `include`, `match`, `diffContract`, `compare()` outside 2-5 versions, over 100 user ids), a path segment of `.` or `..`, a malformed base URL, timeout or API key at construction, `RegistryClient.forDelegation` refusals (missing or malformed `baseUrl`, `serviceCredential`, `accessToken`, `forwardedFor` or `orgSlug`, or an unknown option), the constructor given `serviceCredential` / `accessToken`, and `login()` on an API-key or delegation client. A `ValidationError` subclass with code `CLIENT_REFUSED` and no `requestId`; test `isClientRefusedError` first (since 0.66.0) |
+| `ClientRefusedError` | 400 (not sent) | **Test `isClientRefusedError` before `ValidationError`**: it is a `ValidationError` subclass (code `CLIENT_REFUSED`, no `requestId`) for input this SDK refused before sending anything. Triggers are listed [below the table](#client-side-refusals). Since 0.66.0 |
 | `UnauthorizedError` | 401 | No credentials, expired token, invalid API key |
 | `ForbiddenError` | 403 | Valid credentials but insufficient permissions or subscription tier |
 | `NotFoundError` | 404 | Definition, model, or user doesn't exist |
 | `ConflictError` | 409 | Name collision, publishing already-published definition |
-| `PayloadTooLargeError` | 413 | YAML exceeds 150KB limit |
+| `PayloadTooLargeError` | 413 | The server rejected the request body as too large. YAML over 150KB never gets this far: the SDK refuses it first with `ClientRefusedError` |
 | `UnprocessableError` | 422 | Valid YAML syntax but invalid semantics (missing refs, cycles) |
 | `RateLimitError` | 429 | Too many requests (100 executions/min per definition) |
 | `ServiceUnavailableError` | 502, 503, 504 | Server temporarily down or overloaded; keeps the server's `details` |
 | `NetworkError` | - | DNS failure, connection refused, network unreachable (auto-retried) |
 | `TimeoutError` | - | Request exceeded timeout (default: 30s) |
-| `ResponseValidationError` | 0 | API response did not match the SDK's expected Zod schema (contract drift). Extends `RegistryApiError`; original `ZodError` preserved on `.zodError`. Non-retryable. |
+| `ResponseValidationError` | 0 | API response did not match the SDK's expected Zod schema (contract drift). The message names the first drifted path; every issue is on `.zodError`. Non-retryable. |
+| `UnsupportedDefinitionSearchContractError` | 0 | `list()` with `name` or `match`, and `/capabilities` does not advertise `definitionSearch: name-v1`; the list request is not sent |
+| `UnsupportedDiffContractError` | 0 | `versions.diff()` with a `diffContract` that `/capabilities` does not advertise, or a response that does not carry it; no legacy fallback |
+| `UnsupportedQualityContractError` | 0 | An analytics call with `qualityContract: 'nullable-v1'` that `/analytics/capabilities` does not advertise, or a response that does not echo it |
+
+<a id="client-side-refusals"></a>**Client-side refusals.** `ClientRefusedError` covers:
+- any argument check this SDK makes: type, name, version, reference, UUID, YAML size (150KB), limit/offset, `include`, `match`, `diffContract`, `compare()` outside 2-5 versions, over 100 user ids;
+- a path segment of `.` or `..`;
+- a malformed base URL, timeout or API key at construction;
+- `RegistryClient.forDelegation` refusals (missing or malformed `baseUrl`, `serviceCredential`, `accessToken`, `forwardedFor` or `orgSlug`, or an unknown option), and the constructor given `serviceCredential` / `accessToken`;
+- `login()` on an API-key or delegation client.
 
 The SDK pins an exact `@uluops/sdk-core` version (see `package.json`). HTTP 400, 404, 409 and 422 errors retain the
 server's structured `code` and `details`, including upgrade refusal metadata.
 `isInvalidTransitionError(error)` exposes `details.allowedTransitions`; `isDeleteBlockedError(error)` exposes blocker presence and a recovery action without revealing hidden references. A response-schema failure after a write may mean the write committed: read the current state before retrying.
 
 All API errors extend `RegistryApiError` and include:
-- `statusCode` — HTTP status code (0 for network/timeout/response-validation)
+- `statusCode` — the HTTP status the server returned; `0` for network, timeout, response-validation and unsupported-contract errors; `400` for `ClientRefusedError` even though nothing was sent (check `isClientRefusedError` before attributing a 400 to the server)
 - `code` — Machine-readable error code (e.g., `'NOT_FOUND'`, `'RATE_LIMIT_ERROR'`)
 - `message` — Human-readable description
 - `details` — Optional structured metadata
@@ -1562,7 +1541,7 @@ async function recoverLifecycle(client: RegistryClient): Promise<void> {
 
 ### Automatic Retries
 
-The SDK automatically retries GET requests on transient errors (502, 503, 504, 429) with exponential backoff and jitter. Idempotent mutations (publish, deprecate, archive, record execution, star/unstar) are also retried automatically. Non-idempotent mutations (create, update, delete) are **not** retried by default to prevent duplicate side effects.
+The SDK automatically retries GET requests on transient errors (502, 503, 504, 429, and `NetworkError`: DNS failures, connection resets, ECONNREFUSED) with exponential backoff and jitter. Idempotent mutations (publish, deprecate, archive, record execution, star/unstar) are also retried automatically. Non-idempotent mutations (create, update, delete) are **not** retried by default to prevent duplicate side effects.
 
 ```typescript
 const client = new RegistryClient({
@@ -1572,9 +1551,7 @@ const client = new RegistryClient({
 });
 ```
 
-**A server can opt a failure out of retry.** When the error's `details.retryable === false`, `isRetryable()` returns `false` and the SDK does not retry, whatever the status code. Your own retry logic gets the same answer from `error.isRetryable()`. `ServiceUnavailableError` (502/503/504) also keeps the server's `details` now, so such a refusal (e.g. `{ retryable: false, reason: 'busy' }`) reaches your code.
-
-Retryable errors: `502 Bad Gateway`, `503 Service Unavailable`, `504 Gateway Timeout`, `429 Too Many Requests`, and `NetworkError` (DNS failures, connection resets, ECONNREFUSED).
+**A server can opt a failure out of retry.** When the error's `details.retryable === false`, `isRetryable()` returns `false` and the SDK does not retry, whatever the status code. Your own retry logic gets the same answer from `error.isRetryable()`. `ServiceUnavailableError` (502/503/504) keeps the server's `details`, so such a refusal (e.g. `{ retryable: false, reason: 'busy' }`) reaches your code.
 
 ### Recovery Patterns
 
@@ -1592,9 +1569,8 @@ try {
     const retryClient = new RegistryClient({ sessionToken: newToken });
     await retryClient.definitions.create('agent', 'my-agent', { yaml });
   } else if (error instanceof ForbiddenError) {
-    // Valid auth but wrong role/tier. Since sdk-core 0.17.0 the API's
-    // structured denial survives into error.code / error.details — branch on
-    // it instead of message-matching:
+    // Valid auth but wrong role/tier. Branch on error.code / error.details,
+    // not on the message:
     if (error.code === 'TIER_REQUIRED') {
       const details = error.details as { required?: string; upgradeUrl?: string } | undefined;
       console.error(`Requires ${details?.required ?? 'a higher'} tier`, details?.upgradeUrl ?? '');
@@ -1627,17 +1603,18 @@ try {
 
 #### Handling YAML Validation Errors
 
-Two distinct failure modes for YAML — catch them separately:
+Check the SDK's own refusal first: oversize YAML (over 150KB) is refused before sending, as
+`ClientRefusedError`, which is also a `ValidationError`.
 
 ```typescript
-import { ValidationError, UnprocessableError, PayloadTooLargeError } from '@uluops/registry-sdk/errors';
+import { isClientRefusedError, ValidationError, UnprocessableError } from '@uluops/registry-sdk/errors';
 
 try {
   await client.definitions.create('agent', 'my-agent', { yaml: rawYaml });
 } catch (error) {
-  if (error instanceof PayloadTooLargeError) {
-    // YAML > 150KB — split or compress before retrying
-    console.error('YAML too large. Max: 150KB');
+  if (isClientRefusedError(error)) {
+    // Refused locally, nothing sent: YAML over 150KB, bad name or version, …
+    console.error('Refused before sending:', error.message, error.details);
   } else if (error instanceof ValidationError) {
     // Malformed request (e.g., missing required fields in body)
     console.error('Request validation failed:', error.details);
@@ -1668,40 +1645,14 @@ try {
 
 #### Network Resilience
 
-The SDK already retries transient failures ([Automatic Retries](#automatic-retries)). Add your own loop only to retry beyond that budget, or to retry a non-idempotent call you know is safe:
-
-```typescript
-import { NetworkError, TimeoutError, ServiceUnavailableError } from '@uluops/registry-sdk/errors';
-
-async function resilientFetch() {
-  const maxAttempts = 3;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      return await client.definitions.list({ type: 'agent', limit: 10 });
-    } catch (error) {
-      const isTransient =
-        error instanceof NetworkError ||
-        error instanceof TimeoutError ||
-        error instanceof ServiceUnavailableError;
-
-      if (isTransient && attempt < maxAttempts) {
-        const delay = 1000 * Math.pow(2, attempt - 1);
-        console.log(`Attempt ${attempt} failed, retrying in ${delay}ms...`);
-        await new Promise((r) => setTimeout(r, delay));
-        continue;
-      }
-      throw error;
-    }
-  }
-}
-```
+The SDK already retries transient failures ([Automatic Retries](#automatic-retries)). Retry `NetworkError`, `TimeoutError` and `ServiceUnavailableError` yourself only beyond that budget, or for a non-idempotent call you know is safe to repeat.
 
 #### Logging All Errors with Request ID
 
 For production debugging, log the `requestId` so support can trace the request server-side:
 
 ```typescript
-import { isRegistryApiError } from '@uluops/registry-sdk/errors';
+import { isRegistryApiError, isClientRefusedError } from '@uluops/registry-sdk/errors';
 
 try {
   await client.definitions.publish('agent', 'my-agent', '1.0.0');
@@ -1710,7 +1661,8 @@ try {
     console.error(JSON.stringify({
       level: 'error',
       code: error.code,
-      status: error.statusCode,
+      // A ClientRefusedError carries 400 but was never sent: don't count it as a server 400.
+      status: isClientRefusedError(error) ? 'not-sent' : error.statusCode,
       message: error.message,
       requestId: error.requestId,
       details: error.details,
@@ -1738,7 +1690,7 @@ The `normalized` field is Zod-validated as part of the standard response schema.
 
 > **Migration from v0.25.0:** The `@uluops/registry-sdk/normalization` subpath has been removed. Normalization now lives server-side in the API (powered by `@uluops/definition-factory`). For offline normalization, import directly from `@uluops/definition-factory`.
 >
-> **See also:** [ADR-003](docs/adr/ADR-003-definition-normalization.md) for design rationale and migration history.
+> **See also:** [ADR-003](https://github.com/Uluops/-uluops-registry-sdk/blob/main/docs/adr/ADR-003-definition-normalization.md) for design rationale and migration history.
 
 ### Auth Strategies
 
@@ -1753,6 +1705,38 @@ const auth = createAuthStrategy({ apiKey: process.env.ULUOPS_API_KEY });
 // Or construct directly
 const apiAuth = new ApiKeyAuth(process.env.ULUOPS_API_KEY!);
 ```
+
+### Delegation Root (remote MCP host)
+
+For the remote MCP host only: it calls the registry for one user with its `ulsvc_` service credential and that
+user's `uloa_` access token. Build one client per call.
+
+```typescript
+import { RegistryClient } from '@uluops/registry-sdk';
+
+const client = RegistryClient.forDelegation({
+  baseUrl: 'http://127.0.0.1:3001/api/v1/registry',         // required; also used as the auth base URL
+  serviceCredential: process.env.MCP_SERVICE_CREDENTIAL!,   // Authorization: Bearer ulsvc_…
+  accessToken: userAccessToken,                             // X-Ulu-Access-Token (uloa_…)
+  forwardedFor: '203.0.113.9',                              // optional: X-Forwarded-For
+  orgSlug: 'acme',                                          // optional: X-Org-Slug on definition writes only
+});
+client.getAuthType(); // 'service_credential'
+```
+
+- **A 401 may be the user's token, not your credential.** The `auth_failure` security event carries
+  `accessTokenSent: true` on a delegation client.
+- **`orgSlug`** follows the rule for every client: definition writes only, never reads, so public definitions stay
+  visible. Omitted, a write goes unqualified and the registry resolves the org. A present but empty or non-string
+  value (`''`, `null`) throws rather than meaning "no org".
+- **Credential format.** Both values are the prefix followed by at least 16 base64url characters; anything else
+  throws `ClientRefusedError`, which names the field and never echoes the value. `baseUrl` is not required to be
+  loopback; that is the host's deployment rule.
+- **Accepted options:** `baseUrl`, `serviceCredential`, `accessToken`, `forwardedFor`, `orgSlug`, `timeout`,
+  `retries`, `debug`, `onSecurityEvent` (see `RegistryDelegationOptions`). Anything else throws, as does a
+  caller-supplied `X-Ulu-Access-Token` header.
+- **Fixed credentials.** The public constructor refuses `serviceCredential` and `accessToken`, and `login()` refuses
+  on a delegation client. Construction does no I/O.
 
 ### Using the Low-Level HTTP Client
 
@@ -1801,19 +1785,7 @@ console.log(config.apiKey);
 
 ### Browser Usage
 
-The main SDK entry point (`@uluops/registry-sdk`) is browser-safe. The `RegistryClient` constructor and all operation methods use `fetch` internally — no Node.js built-ins are required.
-
-```typescript
-// Works in Next.js, React, Vite, or any browser bundler
-import { RegistryClient } from '@uluops/registry-sdk';
-
-// In browser apps, inject the key from your backend — never bundle it in client code
-const client = new RegistryClient({
-  apiKey: apiKeyFromServer,
-});
-
-const models = await client.models.list({ provider: 'anthropic' });
-```
+The main entry point (`@uluops/registry-sdk`) uses `fetch` and no Node.js built-ins. Construct the client with a short-lived session token from your backend, as in the [Quick Start](#browser--explicit-config).
 
 **Type-only imports** are also browser-safe:
 
@@ -1823,7 +1795,7 @@ import type { Model, ModelAlias, Provider } from '@uluops/registry-sdk/types';
 
 **Do not import** `@uluops/registry-sdk/config` in browser code — it uses `node:fs` for reading credential files and `.env` loading.
 
-> **CORS:** The SDK is browser-safe (native `fetch`, no Node.js APIs), but the Registry API does not serve CORS headers by default. Browser requests to the API will fail with opaque CORS errors unless you proxy them through your own backend. Recommended patterns:
+> **CORS:** the Registry API does not serve CORS headers by default. Browser requests to the API will fail with opaque CORS errors unless you proxy them through your own backend. Recommended patterns:
 >
 > - **Next.js API routes** — `app/api/registry/route.ts` proxies to the Registry API server-side
 > - **Express/Fastify middleware** — forward `/api/registry/*` to the upstream API

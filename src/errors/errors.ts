@@ -68,6 +68,19 @@ export {
  * }
  * ```
  */
+/**
+ * The first drifted field, for the message: a default stack print shows the message and not
+ * `.zodError`, so without this an uncaught error names the call but not what changed.
+ * Full detail stays on `.zodError.issues` and `details.issues`.
+ */
+function describeFirstIssue(zodError: ZodError): string {
+  const first = zodError.issues[0];
+  if (!first) return '';
+  const path = first.path.length > 0 ? first.path.map(String).join('.') : '(root)';
+  const more = zodError.issues.length > 1 ? ` (${zodError.issues.length} issues)` : '';
+  return ` at ${path}: ${first.message}${more}`;
+}
+
 export class ResponseValidationError extends SdkApiError {
   /** The underlying Zod validation error, with per-field `.issues`. */
   readonly zodError: ZodError;
@@ -75,7 +88,7 @@ export class ResponseValidationError extends SdkApiError {
   constructor(zodError: ZodError, context?: string, mutation?: { applicationState: 'unknown'; recoveryAction: string }) {
     super(
       0,
-      `Registry API response failed schema validation${context ? `: ${context}` : ''}`,
+      `Registry API response failed schema validation${context ? `: ${context}` : ''}${describeFirstIssue(zodError)}`,
       'RESPONSE_VALIDATION',
       { issues: zodError.issues, ...mutation },
     );

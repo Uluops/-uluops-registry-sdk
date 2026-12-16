@@ -173,12 +173,14 @@ export function createClientFromEnvironment(config: RegistryClientConfig = {}): 
     orgSlug,
   });
   // The constructor cannot warn (it is browser-safe and reads nothing), so the discovery path says
-  // where it looked and where a key comes from; the first request would otherwise fail with an
-  // UnauthorizedError that names the env var but not the dashboard.
+  // where it looked and where a key comes from; a write or private read would otherwise fail with
+  // an UnauthorizedError that names the env var but not the dashboard. Public reads succeed
+  // unauthenticated, so the warning must not say every request fails (consumer-validate run #47).
   if (!client.isAuthenticated() && !(sdkConfig.credentials.email && sdkConfig.credentials.password)) {
     createLogger('[registry-sdk]', false).warn(
       `No credentials found (checked: config, ${ENV_VARS.API_KEY}, ${ENV_VARS.SESSION_TOKEN}, .env files, ` +
-      '~/.uluops/credentials.json). Requests will fail with UnauthorizedError. ' +
+      '~/.uluops/credentials.json). Requests are unauthenticated: public reads work, while writes and ' +
+      'private reads fail with UnauthorizedError. ' +
       'Create an API key at https://app.uluops.ai (Settings → API keys).'
     );
   }

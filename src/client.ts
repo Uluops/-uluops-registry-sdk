@@ -218,7 +218,19 @@ export class RegistryClient {
    * Definition operations (CRUD, publish, deprecate)
    */
   readonly definitions: {
-    /** List definitions with optional filters and pagination. */
+    /**
+     * List definitions with optional filters and pagination.
+     *
+     * `tier` filters on authorship provenance (`user`/`org`/`pro`), not on subscription.
+     * `name`/`match` need the server's `name-v1` search contract.
+     *
+     * @example
+     * ```ts
+     * const { definitions, total } = await client.definitions.list({ type: 'agent', status: 'published', limit: 20 });
+     * const exact = await client.definitions.list({ name: 'code-validator' });
+     * const prefix = await client.definitions.list({ name: 'code-', match: 'prefix' });
+     * ```
+     */
     list: (query?: ListDefinitionsQuery) => Promise<DefinitionListResponse>;
     /** Get a single definition by type and name. Omit version for latest published. */
     get: (type: DefinitionType, name: string, version?: string, options?: GetDefinitionOptions) => Promise<Definition>;
@@ -248,7 +260,16 @@ export class RegistryClient {
   readonly versions: {
     /** List all versions of a definition with optional pagination. */
     list: (type: DefinitionType, name: string, options?: { limit?: number; offset?: number }) => Promise<VersionsListResponse>;
-    /** Compare two versions. Returns summary by default; pass full=true for raw YAML or format for fields/unified. */
+    /**
+     * Compare two versions. Returns summary by default; pass full=true for raw YAML or format for fields/unified.
+     *
+     * @example
+     * ```ts
+     * const summary = await client.versions.diff('agent', 'code-validator', '1.0.0', '2.0.0');
+     * const { suggestedBump } = await client.versions.diff('agent', 'code-validator', '1.0.0', '2.0.0', { format: 'fields' });
+     * const patch = await client.versions.diff('agent', 'code-validator', '1.0.0', '2.0.0', { diffContract: 'combined-v1', format: 'unified' });
+     * ```
+     */
     diff: {
       (type: DefinitionType, name: string, from: string, to: string, options: { diffContract: 'combined-v1'; format: 'unified'; full: true }): Promise<Extract<VersionCombinedDiff, { full: true }>>;
       (type: DefinitionType, name: string, from: string, to: string, options: { diffContract: 'combined-v1'; format: 'unified'; full?: false }): Promise<Extract<VersionCombinedDiff, { full: false }>>;
@@ -388,7 +409,15 @@ export class RegistryClient {
     getEvolution: (type: DefinitionType, name: string) => Promise<EvolutionResult>;
     /** Get versions grouped by translator version with aggregate metrics. */
     getTranslation: (type: DefinitionType, name: string) => Promise<TranslationAnalyticsResult>;
-    /** Compare effectiveness across 2-5 versions side-by-side. */
+    /**
+     * Compare effectiveness across 2-5 versions side-by-side. `passRate` is a fraction (0–1).
+     *
+     * @example
+     * ```ts
+     * const cmp = await client.analytics.compare('agent', 'code-validator', ['1.0.0', '1.1.0']);
+     * for (const v of cmp.versions) console.log(v.version, v.passRate === null ? 'n/a' : `${Math.round(v.passRate * 100)}%`);
+     * ```
+     */
     compare: (type: DefinitionType, name: string, versions: string[], options?: QualityOptions) => Promise<CompareResult>;
     /** Get structural diff combined with metric deltas between two versions. */
     getDiffImpact: (type: DefinitionType, name: string, fromVersion: string, toVersion: string, options?: QualityOptions) => Promise<DiffImpactResult>;

@@ -29,6 +29,17 @@ describe('createClientFromEnvironment: no credentials', () => {
     expect(text).toContain('ULUOPS_API_KEY');
   });
 
+  // consumer-validate run #47 (dx-validator): the warning said every request "will fail with
+  // UnauthorizedError", but public reads succeed unauthenticated. It must say what actually fails.
+  it('says requests are unauthenticated, not that every request fails', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    createClientFromEnvironment({ baseUrl: MOCK_BASE_URL, authBaseUrl: AUTH });
+    const text = JSON.stringify(warn.mock.calls);
+    expect(text).toContain('unauthenticated');
+    expect(text).toContain('public reads');
+    expect(text).not.toContain('Requests will fail');
+  });
+
   it('control: with an API key there is no warning', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     createClientFromEnvironment({ baseUrl: MOCK_BASE_URL, authBaseUrl: AUTH, apiKey: TEST_API_KEY });

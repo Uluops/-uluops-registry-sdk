@@ -357,12 +357,17 @@ export interface TranslatorGroupMetrics {
   versions: string[];
   aggregateMetrics: {
     totalRuns: number;
+    /**
+     * Runs-weighted mean pass rate across the group's versions, a fraction (0–1), not a percent.
+     * The API rounds it to one decimal place (0.87 arrives as 0.9). Multiply by 100 to display.
+     */
     avgPassRate: number | null;
     runAvgScore: number | null;
   };
 }
 
 export interface ProjectedImprovement {
+  /** Difference of two `avgPassRate` fractions (0–1 scale), rounded by the API to one decimal place. */
   passRateDelta: number;
   runAvgScoreDelta: number;
 }
@@ -391,6 +396,7 @@ export interface QualityMetadata {
 
 export interface VersionComparisonEntry extends QualityMetadata {
   version: string;
+  /** Runs-weighted gate pass rate, a fraction (0–1), not a percent; `unit: 'fraction'` says so under `nullable-v1`. */
   passRate: number | null;
   runAvgScore: number | null;
   runCount: number;
@@ -438,6 +444,7 @@ export interface DiffImpactResult {
   from: { version: string; passRate: number | null; runAvgScore: number | null; runCount: number } & QualityMetadata;
   to: { version: string; passRate: number | null; runAvgScore: number | null; runCount: number } & QualityMetadata;
   deltas: {
+    /** `to.passRate - from.passRate` on the 0–1 fraction scale, rounded by the API to one decimal place. */
     passRateDelta: number | null;
     runAvgScoreDelta: number | null;
     runCountDelta: number;

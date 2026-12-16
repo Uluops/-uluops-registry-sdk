@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`ResponseValidationError` messages name the first drifted field.** They read `Registry API response failed schema validation: definitions.list at items.0.id: <zod message> (2 issues)` instead of stopping at the operation name. The text before ` at ` is unchanged, so prefix matching still works. Every issue is still on `.zodError` and `details.issues`.
+- **The no-credentials warning from `createClientFromEnvironment()` no longer says every request fails.** It now says requests are unauthenticated: public reads work, while writes and private reads fail with `UnauthorizedError`.
+- `package.json` `exports` list the `types` condition before `import` in every entry. Resolution under `nodenext` is unchanged; this is the order TypeScript recommends.
+
+### Fixed
+
+- **Docs:** the `list()` `tier` filter was described as "subscription tier". It filters on authorship provenance (`user`/`org`/`pro`), and `'pro'` exists in both enums, so `tier: 'pro'` type-checks and returns UluOps-curated definitions, not paid-plan content.
+- **Docs:** the YAML error-handling recipe caught `PayloadTooLargeError` for YAML over 150KB. The SDK refuses that before sending, as `ClientRefusedError`, which the recipe routed to its "malformed request" branch. The recipe now checks `isClientRefusedError` first, and the logging recipe no longer reports an unsent refusal as a server 400.
+- **Docs and types:** `passRate`, `avgPassRate` and `passRateDelta` are fractions (0–1). The analytics examples printed them with a `%` sign, so they were off by 100x. The registry API also rounds `avgPassRate` and `passRateDelta` to one decimal place, which the TSDoc now states.
+- **Docs:** the error-class table gains `UnsupportedDiffContractError`, `UnsupportedQualityContractError` and `UnsupportedDefinitionSearchContractError`, and says `statusCode` is 400 on `ClientRefusedError` although nothing was sent.
+- **Docs:** README links to `docs/` (not in the published package) now use the GitHub URL.
+
+### Documentation
+
+The README was reorganised for skimming: the preview `publisher`-role requirement and the render hash-pinning rule now lead their sections; the delegation root moved to Advanced Usage; repeated text in the safety, diff, retry and browser sections was cut.
+
 ## [0.68.0] - 2026-12-14
 
 **Action for typed consumers:** `getAuthType()` can now return `'service_credential'`. An exhaustive `switch` over its result needs a case for it (the type is exported as `ConcreteAuthType`).

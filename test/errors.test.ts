@@ -492,3 +492,38 @@ describe('type guards', () => {
     });
   });
 });
+
+// consumer-validate run #47 (dx-validator): an uncaught ResponseValidationError printed only the
+// operation name; the drifted field lived on `.zodError`, which a default stack print never shows.
+describe('ResponseValidationError message', () => {
+  it('names the first drifted path and the issue count', async () => {
+    const { z } = await import('zod');
+    const { parseResponse } = await import('../src/http/parse-response.js');
+    const schema = z.object({ items: z.array(z.object({ id: z.string() })), total: z.number() });
+    let caught: unknown;
+    try {
+      parseResponse(schema, { items: [{ id: 7 }], total: 'x' }, 'definitions.list');
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeDefined();
+    const message = (caught as Error).message;
+    expect(message).toContain('definitions.list');
+    expect(message).toContain('items.0.id');
+    expect(message).toContain('2 issues');
+  });
+
+  it('keeps a single-issue message free of a count', async () => {
+    const { z } = await import('zod');
+    const { parseResponse } = await import('../src/http/parse-response.js');
+    let caught: unknown;
+    try {
+      parseResponse(z.object({ total: z.number() }), { total: 'x' }, 'definitions.list');
+    } catch (e) {
+      caught = e;
+    }
+    const message = (caught as Error).message;
+    expect(message).toContain('at total');
+    expect(message).not.toMatch(/\d+ issues/);
+  });
+});
