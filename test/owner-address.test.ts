@@ -16,7 +16,7 @@ const row = (n: number) => ({ id: ID(n), type: 'agent', name: 'code-validator', 
 const definition = { type: 'agent', name: 'code-validator', version: '1.0.0' };
 
 let http: RegistryHttpClient;
-beforeAll(() => { http = new RegistryHttpClient({ baseUrl: BASE, apiKey: 'ulr_test' }); });
+beforeAll(() => { http = new RegistryHttpClient({ baseUrl: BASE, apiKey: 'ulr_test_key_1234567890abcdef' }); });
 afterEach(() => { nock.cleanAll(); });
 
 const answer = (path: string, data: unknown) => nock(BASE).get(`/definitions/agent/code-validator@1.0.0/${path}`).reply(200, { data });
