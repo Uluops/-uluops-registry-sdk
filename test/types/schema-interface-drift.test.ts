@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import {
   forkLineageSchema,
   forkLineageHopSchema,
+  forkListResponseSchema,
   versionListItemSchema,
   retranslateResultSchema,
   modelCapabilitiesSchema,
@@ -13,6 +14,7 @@ import {
 import { renderClosureSchema } from '../../src/types/schemas.js';
 import type { RenderResult, RenderStack, RenderClosure, ValidationResult, ValidationFieldError } from '../../src/index.js';
 import type { ForkLineage, ForkLineageHop } from '../../src/types/forks.js';
+import type { DependencyNode, Dependent, FlatDep, ForkEntry, ForkListDefinition } from '../../src/index.js';
 import type { VersionListItem } from '../../src/types/versions.js';
 import type { RetranslateResult } from '../../src/operations/translation.js';
 import type { ModelCapabilities } from '../../src/types/models.js';
@@ -53,6 +55,18 @@ describe('response schema ↔ public type drift guard', () => {
 
   it('RenderClosure keys match renderClosureSchema (0.64.0)', () => {
     expectTypeOf<keyof z.infer<typeof renderClosureSchema>>().toEqualTypeOf<keyof RenderClosure>();
+  });
+
+  it('ForkListDefinition keys match the forks list row, and ForkEntry carries it (0.69.0)', () => {
+    type Wire = NonNullable<z.infer<typeof forkListResponseSchema>['forks'][number]['definition']>;
+    expectTypeOf<keyof Wire>().toEqualTypeOf<keyof ForkListDefinition>();
+    expectTypeOf<NonNullable<ForkEntry['definition']>>().toEqualTypeOf<ForkListDefinition>();
+  });
+
+  it('every dependency row type declares namespace and claimed (0.69.0)', () => {
+    expectTypeOf<'namespace' | 'claimed'>().toMatchTypeOf<keyof DependencyNode>();
+    expectTypeOf<'namespace' | 'claimed'>().toMatchTypeOf<keyof FlatDep>();
+    expectTypeOf<'namespace' | 'claimed'>().toMatchTypeOf<keyof Dependent>();
   });
 
   it('ForkLineage keys match forkLineageSchema', () => {
