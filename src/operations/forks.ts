@@ -5,7 +5,7 @@
 import type { RegistryHttpClient } from '../http/http-client.js';
 import type {
   Fork,
-  ForkSummary,
+  ForkListDefinition,
   ForkDefinitionBody,
   ForkResponse,
   ForkableCheck,
@@ -23,7 +23,7 @@ import { parseResponse } from '../http/parse-response.js';
  */
 export interface ForkEntry {
   fork: Fork;
-  definition: ForkSummary | null;
+  definition: ForkListDefinition | null;
 }
 
 /**

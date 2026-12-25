@@ -508,6 +508,15 @@ export const forkSchema = z.object({
 });
 
 /**
+ * Whose definition a fork or dependency row names. Optional because APIs before 2026-12-22 (dependencies) and
+ * 2026-12-23 (forks) do not send them. Mirrors `OwnerAddress` in uluops-registry-api/src/utils/owner-address.ts.
+ */
+const ownerAddressFields = {
+  namespace: z.string().nullable().optional(),
+  claimed: z.boolean().optional(),
+};
+
+/**
  * Slim summary of a forked or source definition.
  * The API intentionally returns a 6-field summary on fork endpoints rather than
  * the full DefinitionListItem — this schema mirrors that contract.
@@ -564,7 +573,8 @@ export const forkLineageSchema = z.object({
 export const forkListResponseSchema = z.object({
   forks: z.array(z.object({
     fork: forkSchema,
-    definition: forkSummarySchema.nullable(),
+    // Only this route addresses its rows; fork creation and lineage send the bare summary.
+    definition: forkSummarySchema.extend(ownerAddressFields).nullable(),
   })),
   totalForks: z.number().int().nonnegative(),
 });
@@ -617,6 +627,10 @@ type DependencyNodeShape = {
   name: string;
   version: string;
   context?: string;
+  /** `@org/name` of the definition this row names; null when the org's slug could not be read. Absent on older APIs. */
+  namespace?: string | null;
+  /** Whether the bare `type/name@version` is known to mean this row. When false, a by-name read can return another org's definition. Absent on older APIs: unknown, not false. */
+  claimed?: boolean;
   dependencies: DependencyNodeShape[];
 };
 
@@ -632,6 +646,7 @@ export const dependencyNodeSchema: z.ZodType<DependencyNodeShape> = z.lazy(() =>
     name: z.string().max(MAX_DEFINITION_NAME),
     version: z.string().max(MAX_DEFINITION_VERSION),
     context: z.string().max(MAX_CONTEXT_LABEL).optional(),
+    ...ownerAddressFields,
     dependencies: z.array(dependencyNodeSchema),
   })
 );
@@ -643,6 +658,7 @@ export const flatDepSchema = z.object({
   name: z.string().max(MAX_DEFINITION_NAME),
   version: z.string().max(MAX_DEFINITION_VERSION),
   depth: z.number().int().nonnegative(),
+  ...ownerAddressFields,
 });
 
 /**
@@ -655,6 +671,7 @@ export const dependentSchema = z.object({
   name: z.string().max(MAX_DEFINITION_NAME),
   version: z.string().max(MAX_DEFINITION_VERSION),
   context: z.string().max(MAX_CONTEXT_LABEL),
+  ...ownerAddressFields,
 });
 
 /**

@@ -148,6 +148,7 @@ export type {
   // Fork types
   Fork,
   ForkSummary,
+  ForkListDefinition,
   ForkDefinitionBody,
   ForkResponse,
   ForkableCheck,

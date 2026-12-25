@@ -774,6 +774,17 @@ for (const dep of result.dependents) {
 }
 ```
 
+<a id="whose-definition-a-row-names"></a>
+**Whose definition a row names.** Two orgs can hold one name, so every row of `get()` (the tree and `flat`) and
+`getDependents()`, and every `definition` in [`forks.list()`](#listtype-name-version), also carries:
+
+- `namespace`: `@org/name` of that definition, or `null` when the org could not be read.
+- `claimed`: whether the bare `type/name@version` is known to mean this row. When `false`, passing `name` to another
+  method can return a different org's definition; read the row through `RegistryHttpClient` with a
+  [per-call org header](#orgslug-scopes-definition-writes) instead.
+
+Both are `undefined` from a registry API older than 2026-12-23. That means unknown, so test `claimed === false`, not `!claimed`.
+
 ---
 
 ### Forks (`client.forks`)
@@ -836,9 +847,12 @@ List all forks of a definition.
 const result = await client.forks.list('agent', 'code-validator', '1.0.0');
 console.log(result.totalForks); // 2
 result.forks.forEach(({ fork, definition }) => {
-  console.log(definition?.name, fork.forkedAt);
+  // A fork often keeps its source's name; namespace says whose it is.
+  console.log(definition?.namespace ?? definition?.name, fork.forkedAt);
 });
 ```
+
+`definition.claimed` says whether the bare name reaches the fork: see [whose definition a row names](#whose-definition-a-row-names).
 
 ---
 

@@ -41,6 +41,17 @@ export interface ForkSummary {
 }
 
 /**
+ * A fork as `forks.list()` returns it: the summary plus whose definition it is. A fork usually keeps its source's
+ * name, so its bare name usually means the source.
+ */
+export interface ForkListDefinition extends ForkSummary {
+  /** `@org/name` of the fork; null when the org's slug could not be read. Absent on APIs before 2026-12-23. */
+  namespace?: string | null;
+  /** Whether the bare `type/name@version` is known to mean this fork. When false, a by-name read can return another org's definition. Absent on older APIs: unknown, not false. */
+  claimed?: boolean;
+}
+
+/**
  * Request body for forking a definition
  */
 export interface ForkDefinitionBody {

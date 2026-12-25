@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-25
+
+### Added
+
+- **`namespace` and `claimed` on fork and dependency rows.** `forks.list()`, `dependencies.get()` (the tree and `flat`) and `dependencies.getDependents()` now return whose definition each row names (`@org/name`) and whether the bare name is known to reach it. The registry API has sent both since 2026-12-23; the SDK's response schemas dropped them, so a caller could not tell two orgs' definitions of one name apart. Both are optional: `undefined` from an older API means unknown, not `false`.
+- **`ForkListDefinition`** type: the fork summary plus those two fields, now the type of `ForkEntry.definition`. `ForkSummary`, used by fork creation and lineage, is unchanged, because those routes do not send the fields.
+
 ### Changed
 
 - **`ResponseValidationError` messages name the first drifted field.** They read `Registry API response failed schema validation: definitions.list at items.0.id: <zod message> (2 issues)` instead of stopping at the operation name. The text before ` at ` is unchanged, so prefix matching still works. Every issue is still on `.zodError` and `details.issues`.
