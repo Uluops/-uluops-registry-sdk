@@ -63,29 +63,49 @@ function createBrowserClient(sessionToken: string): RegistryClient {
 
 ## Table of Contents
 
+- [Quick Start](#quick-start)
+  - [Node.js (Recommended)](#nodejs-recommended)
+  - [Browser / Explicit Config](#browser--explicit-config)
 - [Features](#features)
 - [Installation](#installation)
 - [Authentication](#authentication)
-  - [Delegation Root (remote MCP host)](#delegation-root-remote-mcp-host)
+  - [API Key Authentication (Recommended)](#api-key-authentication-recommended)
+  - [Session-Based Authentication](#session-based-authentication)
+  - [Validating Credentials](#validating-credentials)
+  - [Credential Priority Chain](#credential-priority-chain)
 - [TypeScript Support](#typescript-support)
+  - [Package Exports](#package-exports)
+- [API Compatibility](#api-compatibility)
 - [API Reference](#api-reference)
-  - [Definitions](#definitions-clientdefinitions)
-  - [Versions](#versions-clientversions)
-  - [Validation](#validation-clientvalidation)
-  - [Dependencies](#dependencies-clientdependencies)
-  - [Forks](#forks-clientforks)
-  - [Executions](#executions-clientexecutions)
-  - [Stars](#stars-clientstars)
-  - [Translation](#translation-clienttranslation)
-  - [Models](#models-clientmodels)
-  - [Languages](#languages-clientlanguages)
-  - [Users](#users-clientusers)
-  - [Render](#render-clientrender)
-  - [Analytics](#analytics-clientanalytics)
+  - [Client Configuration](#client-configuration)
+  - [Security Events](#security-events)
+  - [Client Instance Methods](#client-instance-methods)
+  - [Definitions (client.definitions)](#definitions-clientdefinitions)
+  - [Versions (client.versions)](#versions-clientversions)
+  - [Validation (client.validation)](#validation-clientvalidation)
+  - [Dependencies (client.dependencies)](#dependencies-clientdependencies)
+  - [Forks (client.forks)](#forks-clientforks)
+  - [Executions (client.executions)](#executions-clientexecutions)
+  - [Stars (client.stars)](#stars-clientstars)
+  - [Translation (client.translation)](#translation-clienttranslation)
+  - [Models (client.models)](#models-clientmodels)
+  - [Languages (client.languages)](#languages-clientlanguages)
+  - [Users (client.users)](#users-clientusers)
+  - [Render (client.render)](#render-clientrender)
+  - [Analytics (client.analytics)](#analytics-clientanalytics)
 - [Environment Variables](#environment-variables)
+- [Constants](#constants)
 - [Error Handling](#error-handling)
+  - [Error Classes](#error-classes)
+  - [Basic Error Handling](#basic-error-handling)
+  - [Lifecycle Recovery](#lifecycle-recovery)
+  - [Automatic Retries](#automatic-retries)
+  - [Recovery Patterns](#recovery-patterns)
 - [Advanced Usage](#advanced-usage)
   - [Server-Side Normalization](#server-side-normalization)
+  - [Auth Strategies](#auth-strategies)
+  - [Delegation Root (remote MCP host)](#delegation-root-remote-mcp-host)
+  - [Using the Low-Level HTTP Client](#using-the-low-level-http-client)
   - [Node.js Environment Discovery](#nodejs-environment-discovery)
   - [Browser Usage](#browser-usage)
 - [License](#license)
@@ -161,7 +181,7 @@ Create an API key in the UluOps dashboard at https://app.uluops.ai (Settings →
 
 For interactive applications, use `login()` to obtain a session token programmatically.
 
-> **Note:** Constructing `new RegistryClient()` without credentials is valid — the client starts unauthenticated and becomes authenticated after `login()` succeeds. Any API call made before login will fail with `UnauthorizedError`.
+> **Note:** Constructing `new RegistryClient()` without credentials is valid — the client starts unauthenticated and becomes authenticated after `login()` succeeds. Until then requests carry no credentials: public reads work, calls that need them (such as writes) fail with `UnauthorizedError`, and private definitions are not visible.
 
 ```typescript
 // Login with email/password — no API key required
@@ -178,7 +198,7 @@ const tokenClient = new RegistryClient({
 sessionClient.clearLocalSession();
 ```
 
-The auth URL defaults to production (`https://api.uluops.ai/api/v1`).
+The auth URL (`authBaseUrl`) defaults to production (`https://api.uluops.ai/api/v1`), or to `http://localhost:3100/api/v1` when `NODE_ENV=development`.
 
 ### Validating Credentials
 
@@ -316,6 +336,9 @@ Since `@uluops/sdk-core@0.14.0`, the client exposes a structured security-event 
 ```typescript
 import { RegistryClient, type SecurityEvent } from '@uluops/registry-sdk';
 
+// Stands for your own telemetry sink.
+declare const siem: { alert(name: string, fields: Record<string, unknown>): void };
+
 const client = new RegistryClient({
   apiKey: process.env.ULUOPS_API_KEY,
   onSecurityEvent: (event: SecurityEvent) => {
@@ -342,7 +365,7 @@ The registry SDK runs a separate `authBaseUrl` (login/refresh delegates to the o
 
 | Method | Returns | Description |
 |--------|---------|-------------|
-| `isAuthenticated()` | `boolean` | Check if credentials are configured and valid |
+| `isAuthenticated()` | `boolean` | Whether the client holds a credential to send: `true` for an API key or delegation client; for a session, once it has a token not past its known expiry. It does not ask the server, so a revoked key still reads `true` |
 | `getAuthType()` | `'api_key' \| 'session' \| 'service_credential' \| null` | The authentication strategy in use (type exported as `ConcreteAuthType`). **An exhaustive `switch` needs a `'service_credential'` case** (a delegation client; new in 0.68.0) |
 | `login(email, password)` | `Promise<LoginResult>` | Login with email/password via the ops API. Throws `ClientRefusedError` on an API-key or delegation client |
 | `clearLocalSession()` | `void` | Clear the local session token (no server-side revocation) |
@@ -471,6 +494,7 @@ copy of a name another org published first.
 | `includeYaml` | `boolean` | Include raw YAML content in response |
 | `includeRuntime` | `boolean` | Include rendered markdown in response |
 | `includeRefs` | `boolean` | Include dependency references |
+| `normalize` | `boolean` | Also return the runtime-ready `normalized` object, computed server-side (default `false`); see [Server-Side Normalization](#server-side-normalization) |
 
 ```typescript
 // Get latest version
@@ -730,6 +754,8 @@ Get the dependency graph for a definition. Returns `DependencyGraphResponse`:
 `{definition, graph: DependencyNode (recursive), flat: FlatDep[], totalCount, maxDepth}`.
 
 ```typescript
+import type { DependencyNode } from '@uluops/registry-sdk';
+
 const result = await client.dependencies.get('workflow', 'my-workflow', '1.0.0', {
   maxDepth: 3,
 });
@@ -1001,11 +1027,12 @@ for (const model of result.models) {
 Get details for a specific model.
 
 ```typescript
-const model = await client.models.get('anthropic', 'claude-3-opus');
+const model = await client.models.get('anthropic', 'claude-opus-5-6');
 const routed = await client.models.get('openrouter', 'anthropic/claude-sonnet-4'); // id contains '/'
 console.log(model.capabilities);
-console.log(model.limits); // { context: 200000, output: 4096 }
-console.log(model.cost);   // { input: 3, output: 15, cacheRead: 0.3, ... } — USD per MILLION tokens
+// Sample values as the registry served them on 2026-12-31; read current ones from the response.
+console.log(model.limits); // { context: 1000000, output: 128000 }
+console.log(model.cost);   // { input: 4, output: 20, cacheRead: 0.2, ... } — USD per MILLION tokens
 ```
 
 **Capabilities (`model.capabilities`)** — `vision`, `tools`, `streaming`, `reasoning`,
@@ -1014,7 +1041,7 @@ means the response did not say. **`false` does not reliably mean "cannot"**: the
 `reasoning` (and `vision`/`tools`) as `false` when its own record is missing or unparseable, so treat
 `false` as "not known to", not "known not to". `reasoning` means the model *can* think before
 answering (extended thinking) — whether a run does is the caller's choice. `extendedThinking` is a
-deprecated alias of `reasoning`, filled from it on every model the SDK returns The alias is **read-only**: filter
+deprecated alias of `reasoning`, filled from it on every model the SDK returns. The alias is **read-only**: filter
 lists with `capability: 'reasoning'` — the registry ignores `capability: 'extendedThinking'` and
 returns the unfiltered list. If you parse responses yourself with the exported `modelSchema` (from
 `@uluops/registry-sdk/types`), apply `normalizeCapabilities(model.capabilities)` (from
@@ -1092,7 +1119,7 @@ Get a definition language with its full JSON Schema.
 ```typescript
 const adl = await client.languages.get('adl');
 console.log(adl.schema.title);    // "Agent Definition Language (ADL) Schema"
-console.log(adl.schema.version);  // "1.16.0"
+console.log(adl.schema.version);  // the current ADL version, e.g. "1.21.0"
 // adl.schema.content contains the full JSON Schema object
 ```
 
@@ -1182,8 +1209,10 @@ version. `scaffolding: false` means the render is declared-only. Under it,
 `declaredOutputShape: false` means the agent declares no output contract.
 
 ```typescript
-const r = await client.render.get('agent', 'code-validator', 'latest', { renderProfile: 'core' });
-const pinKey = `${'1.5.0'}|${r.renderStack?.factory}|${r.renderStack?.nunjucks}|${r.renderStack?.yaml}`;
+// A render does not report its version, so resolve it first and render that exact version.
+const { version } = await client.definitions.get('agent', 'code-validator');
+const r = await client.render.get('agent', 'code-validator', version, { renderProfile: 'core' });
+const pinKey = `${version}|${r.renderStack?.factory}|${r.renderStack?.nunjucks}|${r.renderStack?.yaml}`;
 if (r.scaffolding === false && r.declaredOutputShape === false) {
   // free-form agent: supply your own output contract
 }
@@ -1385,6 +1414,8 @@ These variables are read by `createClientFromEnvironment()` and `loadConfig()` f
 | `ULUOPS_AUTH_URL` | Ops API base URL for `login()` / token refresh (`authBaseUrl`); the registry has no auth endpoints of its own | `https://api.uluops.ai/api/v1`; `http://localhost:3100/api/v1` when `NODE_ENV=development` |
 | `ULUOPS_DEBUG` | Enable debug logging | `false` |
 
+> The `/registry` segment belongs to the public URL, where the reverse proxy strips it. A registry API reached directly (a local server on port 3001) serves `/api/v1`.
+
 > **`NODE_ENV=development` switches both defaults to localhost.** If your own app runs in development mode against the hosted registry, set `ULUOPS_REGISTRY_URL` and `ULUOPS_AUTH_URL` explicitly.
 
 <a id="orgslug-scopes-definition-writes"></a>
@@ -1430,6 +1461,11 @@ import {
   DEFAULT_RETRY_COUNT,
   API_KEY_PREFIX,
 } from '@uluops/registry-sdk/config';
+import type { RegistryApiError } from '@uluops/registry-sdk/errors';
+
+// Stand-ins for your own values: the YAML you are about to upload, and a caught API error.
+declare const yamlBuffer: Uint8Array;
+declare const error: RegistryApiError;
 
 // Validate payload size before uploading
 if (yamlBuffer.byteLength > MAX_YAML_SIZE) {
@@ -1497,7 +1533,7 @@ server's structured `code` and `details`, including upgrade refusal metadata.
 
 All API errors extend `RegistryApiError` and include:
 - `statusCode` — the HTTP status the server returned; `0` for network, timeout, response-validation and unsupported-contract errors; `400` for `ClientRefusedError` even though nothing was sent (check `isClientRefusedError` before attributing a 400 to the server)
-- `code` — Machine-readable error code (e.g., `'NOT_FOUND'`, `'RATE_LIMIT_ERROR'`)
+- `code` — Machine-readable error code (e.g., `'NOT_FOUND'`, `'RATE_LIMIT_EXCEEDED'`). The server's code is passed through; where a response carries none, the SDK uses its own `ERROR_CODES` value (`'RATE_LIMITED'` for a 429)
 - `message` — Human-readable description
 - `details` — Optional structured metadata
 - `requestId` — Server request ID for support/debugging
@@ -1572,7 +1608,13 @@ const client = new RegistryClient({
 #### Handling Authentication Failures
 
 ```typescript
+import { RegistryClient } from '@uluops/registry-sdk';
 import { UnauthorizedError, ForbiddenError } from '@uluops/registry-sdk/errors';
+
+// Stand-ins: your client and definition YAML, and however your app obtains a fresh session token.
+declare const client: RegistryClient;
+declare const yaml: string;
+declare function refreshMyToken(): Promise<string>;
 
 try {
   await client.definitions.create('agent', 'my-agent', { yaml });
@@ -1729,7 +1771,7 @@ user's `uloa_` access token. Build one client per call.
 import { RegistryClient } from '@uluops/registry-sdk';
 
 const client = RegistryClient.forDelegation({
-  baseUrl: 'http://127.0.0.1:3001/api/v1/registry',         // required; also used as the auth base URL
+  baseUrl: 'http://127.0.0.1:3001/api/v1',                  // required; also used as the auth base URL
   serviceCredential: process.env.MCP_SERVICE_CREDENTIAL!,   // Authorization: Bearer ulsvc_…
   accessToken: userAccessToken,                             // X-Ulu-Access-Token (uloa_…)
   forwardedFor: '203.0.113.9',                              // optional: X-Forwarded-For
@@ -1757,13 +1799,17 @@ client.getAuthType(); // 'service_credential'
 Access the HTTP client from an existing `RegistryClient` via `getHttpClient()`, or construct one directly:
 
 ```typescript
+import { RegistryClient, RegistryHttpClient } from '@uluops/registry-sdk';
+
+// Replace with the response shape of the endpoint you call.
+type MyType = { id: string };
+
 // From an existing client (preserves auth config)
-const http = client.getHttpClient();
-const data = await http.get<MyType>('/custom/endpoint');
+declare const client: RegistryClient;
+const shared = client.getHttpClient();
+const fromClient = await shared.get<MyType>('/custom/endpoint');
 
 // Or construct directly
-import { RegistryHttpClient } from '@uluops/registry-sdk';
-
 const http = new RegistryHttpClient({
   apiKey: process.env.ULUOPS_API_KEY,
 });
