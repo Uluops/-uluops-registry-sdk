@@ -8,7 +8,7 @@ import { RegistryClient, type RegistryClientConfig } from '../../src/index.js';
 const SVC = 'ulsvc_test-service_cred_0123456789';
 const UAT = 'uloa_test-access_tok_0123456789';
 
-export const ok = RegistryClient.forDelegation({ baseUrl: 'http://127.0.0.1:3001/api/v1/registry', serviceCredential: SVC, accessToken: UAT, orgSlug: 'acme' });
+export const ok = RegistryClient.forDelegation({ baseUrl: 'http://127.0.0.1:3001/api/v1', serviceCredential: SVC, accessToken: UAT, orgSlug: 'acme' });
 
 // @ts-expect-error baseUrl is required on a delegation root
 export const noBaseUrl = RegistryClient.forDelegation({ serviceCredential: SVC, accessToken: UAT });

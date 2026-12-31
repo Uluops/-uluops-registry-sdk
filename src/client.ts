@@ -484,7 +484,7 @@ export class RegistryClient {
    * @example
    * ```ts
    * const client = RegistryClient.forDelegation({
-   *   baseUrl: 'http://127.0.0.1:3001/api/v1/registry',
+   *   baseUrl: 'http://127.0.0.1:3001/api/v1',
    *   serviceCredential: process.env.MCP_SERVICE_CREDENTIAL!,
    *   accessToken: userAccessToken,
    *   orgSlug: 'acme', // definition writes only
