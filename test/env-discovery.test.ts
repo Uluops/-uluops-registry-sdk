@@ -40,6 +40,17 @@ describe('createClientFromEnvironment: no credentials', () => {
     expect(text).not.toContain('Requests will fail');
   });
 
+  // An anonymous read of a private definition is answered 404, not 401: the registry treats a
+  // definition the caller cannot see as absent.
+  it('says private definitions read as not found, not that private reads are unauthorized', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    createClientFromEnvironment({ baseUrl: MOCK_BASE_URL, authBaseUrl: AUTH });
+    const text = JSON.stringify(warn.mock.calls);
+    expect(text).toContain('writes fail with UnauthorizedError');
+    expect(text).toContain('private definitions are not visible and read as not found');
+    expect(text).not.toContain('private reads fail');
+  });
+
   it('control: with an API key there is no warning', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     createClientFromEnvironment({ baseUrl: MOCK_BASE_URL, authBaseUrl: AUTH, apiKey: TEST_API_KEY });

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Docs:** the README said every call before `login()` fails with `UnauthorizedError`, although public reads work unauthenticated; that `isAuthenticated()` checks credentials are valid, although it never asks the server; and that the auth URL defaults to production, without the `NODE_ENV=development` exception.
 - **Docs:** the render pin example fetched `'latest'` but built the key from a hard-coded version. A render response carries no version, so the example now resolves it with `definitions.get()` and renders that version.
 - **Docs:** `definitions.get()` options gain the missing `normalize` row; examples declare or import the symbols they use; stale sample values (ADL schema version, a model the registry no longer serves, with rates that were not its own) are replaced; the table of contents matches the headings.
+- **The no-credentials warning from `createClientFromEnvironment()` no longer says private reads fail with `UnauthorizedError`.** 0.69.0's entry said "writes and private reads fail with `UnauthorizedError`"; an anonymous read of a private definition answers `NotFoundError`, because the registry treats a definition the caller cannot see as absent. Writes still fail with `UnauthorizedError`. Only the message text changed.
 
 ## [0.69.0] - 2026-12-25
 
