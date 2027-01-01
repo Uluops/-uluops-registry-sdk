@@ -41,7 +41,9 @@ export interface PaneThemeFile {
    * The agents whose built-in pane look this file replaces beyond its own purpose, once it is in the
    * person's theme folder, sorted. Warn on any non-empty list. A platform agent's own file is `[]`.
    * The registry computes it from the platform agents a signed-out visitor can see, so `[]` can
-   * still miss an agent that is private or unpublished in the registry.
+   * still miss an agent that is private or unpublished in the registry. It can also overstate: an
+   * agent already held in the folder by its own name-bound file keeps that look (subtract those),
+   * and a pane that is already running keeps what it loaded until it restarts.
    */
   outranks: string[];
   /** The exact file text. Write these bytes. */
@@ -52,10 +54,15 @@ export interface PaneThemeFile {
 export interface PaneThemeOptions {
   /**
    * The org whose agent to read, as a slug without `@` (`acme` for `@acme/name`). Omit it and the
-   * bare name means the org that first published it.
+   * bare name means the org that first published it. The name itself must be bare: `'@acme/x'` is
+   * refused.
    */
   org?: string;
-  /** `X.Y.Z`, or `'latest'` (the same as omitting it): the latest published version. */
+  /**
+   * `X.Y.Z`, or `'latest'`: the public head (newest published, else newest deprecated, never
+   * archived). Omitted: the definition's head, which can be an archived version when nothing
+   * published or deprecated is newer.
+   */
   version?: string;
 }
 

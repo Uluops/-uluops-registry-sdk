@@ -11,6 +11,7 @@ import {
   validationResultSchema,
   definitionListItemSchema,
   paneThemeFileSchema,
+  paneThemeResultSchema,
 } from '../../src/types/response-schemas.js';
 import { renderClosureSchema } from '../../src/types/schemas.js';
 import type { RenderResult, RenderStack, RenderClosure, ValidationResult, ValidationFieldError } from '../../src/index.js';
@@ -20,7 +21,7 @@ import type { VersionListItem } from '../../src/types/versions.js';
 import type { RetranslateResult } from '../../src/operations/translation.js';
 import type { ModelCapabilities } from '../../src/types/models.js';
 import type { DefinitionListItem, DefinitionListEpistemicNature } from '../../src/index.js';
-import type { PaneThemeFile } from '../../src/index.js';
+import type { PaneThemeFile, PaneThemeItemError } from '../../src/index.js';
 
 /**
  * Drift guard (consumer-validate run #41, dx-validator auto-fail): the Zod
@@ -41,6 +42,12 @@ describe('response schema ↔ public type drift guard', () => {
     expectTypeOf<keyof z.infer<typeof paneThemeFileSchema>>().toEqualTypeOf<keyof PaneThemeFile>();
     expectTypeOf<keyof z.infer<typeof paneThemeFileSchema>['icon']>().toEqualTypeOf<keyof PaneThemeFile['icon']>();
     expectTypeOf<z.infer<typeof paneThemeFileSchema>['outranks']>().toEqualTypeOf<PaneThemeFile['outranks']>();
+    expectTypeOf<z.infer<typeof paneThemeFileSchema>['binds']>().toEqualTypeOf<PaneThemeFile['binds']>();
+    expectTypeOf<z.infer<typeof paneThemeFileSchema>['org']>().toEqualTypeOf<PaneThemeFile['org']>();
+    expectTypeOf<z.infer<typeof paneThemeFileSchema>['notes']>().toEqualTypeOf<PaneThemeFile['notes']>();
+    // The batch error item: the operation casts its results, so only this line checks the error's shape.
+    type ErrorItem = Extract<z.infer<typeof paneThemeResultSchema>, { error: unknown }>['error'];
+    expectTypeOf<ErrorItem>().toEqualTypeOf<PaneThemeItemError>();
   });
 
   it('DefinitionListItem.epistemicNature matches the schema (0.65.0, registry-api include=epistemicNature)', () => {

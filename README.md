@@ -961,7 +961,7 @@ A published agent icon as an [agent-pane](https://www.npmjs.com/package/@uluops/
 
 #### `theme(name, options?)`
 
-One agent's theme file. `options.org` and `options.version` (`X.Y.Z`; `'latest'` is the same as omitting it) are optional.
+One agent's theme file. `options.org` and `options.version` are optional. `version` is `X.Y.Z` or `'latest'`, and `'latest'` is not the same as omitting it: it reads the public head (newest published, else newest deprecated, never archived), while an omitted version reads the definition's head, which can be an archived version when nothing published or deprecated is newer. `name` follows the registry's rule: lower-case letters, digits and hyphens, starting with a letter, at most 200 characters.
 
 ```typescript
 const file = await client.sprites.theme('aristotle-analyst');
@@ -972,13 +972,13 @@ console.log(file.outranks);   // []: replaces no other agent's built-in look
 const theirs = await client.sprites.theme('code-validator', { org: 'acme' }); // @acme/code-validator
 ```
 
-`content` is the exact file text: write those bytes. `outranks` names the agents whose built-in pane look the file replaces beyond its own purpose, so warn on any non-empty list. The registry computes it from the platform agents a signed-out visitor can see, so `[]` can still miss one that is private there. `notes` names each colour the theme format could not draw. Build a file name from the `theme_id` inside `content` and check it before writing; do not take `fileName` on trust.
+`content` is the exact file text: write those bytes. `outranks` names the agents whose built-in pane look the file replaces beyond its own purpose, so warn on any non-empty list. It is the registry's estimate, in both directions: it is computed from the platform agents a signed-out visitor can see, so `[]` can still miss one that is private there; and it can overstate, since an agent already held in the folder by its own name-bound file keeps that look, and a pane already running keeps what it loaded until it restarts. `notes` names each colour the theme format could not draw. Build a file name from the `theme_id` inside `content` and check it before writing; do not take `fileName` on trust.
 
-Refusals arrive as `RegistryApiError`: 404 (not found, or `NO_ICON` for an agent with only the plain body), 409 `AMBIGUOUS_NAME`, 422 `ICON_GRID`, and 422 `THEME_INVALID` with `details.problems` and `details.notes`.
+Refusals arrive as `RegistryApiError`: 404 (not found, or `NO_ICON` for an agent with only the plain body), 409 `AMBIGUOUS_NAME`, 422 `ICON_GRID`, 422 `THEME_INVALID` with `details.problems` and `details.notes`, and 500 `INTERNAL_ERROR` for an icon that cannot be made a file.
 
 #### `themes(items)`
 
-Up to 100 agents (`MAX_THEME_BATCH`) in one request, each `{ name, org?, version? }`. One result per item, in order; a failed item carries its error and does not fail the others. A longer or empty list is refused before sending (`ClientRefusedError`); split it yourself.
+Up to 100 agents (`MAX_THEME_BATCH`) in one request, each `{ name, org?, version? }` with the rules above. One result per item, in order; a failed item (any of the refusals above) carries its error and does not fail the others. A longer or empty list, or an item with any other key (a mistyped `orgSlug` would otherwise read the bare name's agent), is refused before sending (`ClientRefusedError`, naming `items[i]`); split a long list yourself. It is a POST but a read, so it is retried as a GET is.
 
 ```typescript
 const results = await client.sprites.themes([
@@ -1208,7 +1208,7 @@ Get rendered definition output.
 
 #### `get(type, name, version, options?)`
 
-Get the fully rendered/resolved definition. Pass `"latest"` as the version to resolve to the most recent published version. Only `render.get` accepts the literal `"latest"`; other calls (`definitions.get`, `stars`, …) take the latest version when you omit the argument and refuse `"latest"` with `ClientRefusedError`.
+Get the fully rendered/resolved definition. Pass `"latest"` as the version to resolve to the most recent published version. `render.get` and the [sprite theme reads](#sprites-clientsprites) accept the literal `"latest"`; other calls (`definitions.get`, `stars`, …) take the latest version when you omit the argument and refuse `"latest"` with `ClientRefusedError`.
 
 ```typescript
 // Get latest published version
@@ -1462,7 +1462,7 @@ These variables are read by `createClientFromEnvironment()` and `loadConfig()` f
 on definition writes only — create, update, delete, publish, deprecate, archive, retranslate,
 upgrade, and fork (where it names the org the fork goes into) — to tell the registry which org's
 definition a name means. It never sends it on a read, nor on star/unstar, recording an execution,
-validate, render preview or the users batch: the registry treats a verified org header as a hard
+validate, render preview, the users batch or the sprite themes batch: the registry treats a verified org header as a hard
 scope on reads (and stars), so a client configured with an org could otherwise not read — or star —
 another org's public definitions by name. Your own org's private definitions still appear in lists
 and reads, because the registry checks your membership, not the header.

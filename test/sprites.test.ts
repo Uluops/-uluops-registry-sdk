@@ -72,10 +72,24 @@ describe('sprites.theme', () => {
     expect(qualified.isDone()).toBe(true);
   });
 
-  it("treats version 'latest' as no version", async () => {
-    const scope = nock(MOCK_BASE_URL).get('/definitions/agent/code-validator/theme').reply(200, ONE);
+  it("sends version 'latest' as @latest: the registry reads it as the public head, not as an omitted version", async () => {
+    const bare = nock(MOCK_BASE_URL).get('/definitions/agent/code-validator@latest/theme').reply(200, ONE);
+    const qualified = nock(MOCK_BASE_URL).get('/definitions/agent/@acme/code-validator@latest/theme').reply(200, ONE);
 
     await spritesOps.theme(http, 'code-validator', { version: 'latest' });
+    await spritesOps.theme(http, 'code-validator', { org: 'acme', version: 'latest' });
+
+    expect(bare.isDone()).toBe(true);
+    expect(qualified.isDone()).toBe(true);
+  });
+
+  it.each([
+    ['a trailing hyphen', 'aristotle-analyst-'],
+    ['200 characters', `a${'b'.repeat(199)}`],
+  ])('sends a name the registry accepts: %s', async (_label, name) => {
+    const scope = nock(MOCK_BASE_URL).get(`/definitions/agent/${name}/theme`).reply(200, ONE);
+
+    await spritesOps.theme(http, name);
 
     expect(scope.isDone()).toBe(true);
   });
@@ -83,14 +97,51 @@ describe('sprites.theme', () => {
   it.each([
     ['a qualified name in the name argument', '@acme/code-validator', undefined],
     ['an upper-case name', 'Code-Validator', undefined],
+    ['a name starting with a digit (the registry 400s it)', '1abc', undefined],
+    ['a name over 200 characters', `a${'b'.repeat(200)}`, undefined],
+    ['a version over 50 characters', 'code-validator', { version: `1.2.${'3'.repeat(50)}` }],
+    ['an org with a lone surrogate', 'code-validator', { org: 'ac\uD800me' }],
     ['an org with @', 'code-validator', { org: '@acme' }],
     ['an org with /', 'code-validator', { org: 'acme/x' }],
     ['an org with a space', 'code-validator', { org: 'ac me' }],
     ['an empty org', 'code-validator', { org: '' }],
     ['a version that is not X.Y.Z', 'code-validator', { version: '1.2' }],
+    ['an org over 100 characters', 'code-validator', { org: 'a'.repeat(101) }],
+    ['a null org (untyped caller)', 'code-validator', { org: null as unknown as string }],
   ])('refuses %s before sending', async (_label, name, options) => {
     // No interceptor: a request would fail with a network error, not a ClientRefusedError.
     await expect(spritesOps.theme(http, name, options)).rejects.toBeInstanceOf(ClientRefusedError);
+  });
+
+  it('accepts an org of exactly 100 characters', async () => {
+    const org = 'a'.repeat(100);
+    const scope = nock(MOCK_BASE_URL).get(`/definitions/agent/@${org}/code-validator/theme`).reply(200, ONE);
+
+    await spritesOps.theme(http, 'code-validator', { org });
+
+    expect(scope.isDone()).toBe(true);
+  });
+
+  it('words a refusal of one agent without an item prefix', async () => {
+    const err = await spritesOps.theme(http, 'code-validator', { org: '@acme' }).catch((e: unknown) => e);
+
+    expect((err as ClientRefusedError).message).toMatch(/^org must be/);
+    expect((err as ClientRefusedError).details).not.toHaveProperty('item');
+  });
+
+  it.each([
+    ['binds missing', (d: Record<string, unknown>) => { delete d.binds; }],
+    ['binds with neither name nor profile', (d: Record<string, unknown>) => { d.binds = { agent: 'x' }; }],
+    ['notes missing', (d: Record<string, unknown>) => { delete d.notes; }],
+    ['a note without detail', (d: Record<string, unknown>) => { d.notes = [{ at: '/sprite/icon' }]; }],
+    ['org.platform missing', (d: Record<string, unknown>) => { d.org = { slug: 'ulu-labs' }; }],
+    ['content not a string', (d: Record<string, unknown>) => { d.content = { spec: 'x' }; }],
+  ])('refuses a 200 with %s as contract drift', async (_label, corrupt) => {
+    const data = structuredClone(oneData);
+    corrupt(data);
+    nock(MOCK_BASE_URL).get('/definitions/agent/aristotle-analyst/theme').reply(200, { data });
+
+    await expect(spritesOps.theme(http, 'aristotle-analyst')).rejects.toBeInstanceOf(ResponseValidationError);
   });
 
   it('passes a refusal through with its code and details (422 THEME_INVALID)', async () => {
@@ -218,10 +269,86 @@ describe('sprites.themes', () => {
     await expect(spritesOps.themes(http, [{ name: 'aristotle-analyst' }])).rejects.toBeInstanceOf(ResponseValidationError);
   });
 
-  it('refuses a result count that differs from the item count', async () => {
+  it('refuses a result count that differs from the item count, with a real ZodError', async () => {
     nock(MOCK_BASE_URL).post('/sprites/themes').reply(200, MANY);
 
-    await expect(spritesOps.themes(http, [{ name: 'aristotle-analyst' }])).rejects.toBeInstanceOf(ResponseValidationError);
+    const err = await spritesOps.themes(http, [{ name: 'aristotle-analyst' }]).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ResponseValidationError);
+    expect((err as ResponseValidationError).message).toContain('at results: 3 results for 1 items');
+    expect((err as ResponseValidationError).zodError).toBeInstanceOf(Error);
+  });
+
+  it('refuses fewer results than items as contract drift (results match by position)', async () => {
+    nock(MOCK_BASE_URL)
+      .post('/sprites/themes')
+      .reply(200, { data: { results: [(MANY.data as { results: unknown[] }).results[0]] } });
+
+    await expect(spritesOps.themes(http, [{ name: 'aristotle-analyst' }, { name: 'code-validator' }]))
+      .rejects.toBeInstanceOf(ResponseValidationError);
+  });
+
+  it.each([
+    ['a 200 carrying an error', { status: 200, error: { code: 'NOT_FOUND', message: 'x' } }],
+    ['a 404 carrying a theme', { status: 404, theme: oneData }],
+    ['an error without a code', { status: 404, error: { message: 'x' } }],
+    ['an error without a message', { status: 404, error: { code: 'NOT_FOUND' } }],
+  ])('refuses %s as contract drift', async (_label, result) => {
+    nock(MOCK_BASE_URL).post('/sprites/themes').reply(200, { data: { results: [result] } });
+
+    await expect(spritesOps.themes(http, [{ name: 'x-agent' }])).rejects.toBeInstanceOf(ResponseValidationError);
+  });
+
+  it("sends the checked address: 'latest' kept, type added, nothing else", async () => {
+    const scope = nock(MOCK_BASE_URL)
+      .post('/sprites/themes', { items: [{ type: 'agent', name: 'x-agent', version: 'latest' }] })
+      .reply(200, { data: { results: [{ status: 404, error: { code: 'NOT_FOUND', message: 'x' } }] } });
+
+    await spritesOps.themes(http, [{ name: 'x-agent', version: 'latest' }]);
+
+    expect(scope.isDone()).toBe(true);
+  });
+
+  it('refuses an item with an unknown key, so a mistyped orgSlug cannot read the bare name\'s agent', async () => {
+    const row = { name: 'code-validator', orgSlug: 'acme' } as unknown as { name: string };
+
+    const err = await spritesOps.themes(http, [row]).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ClientRefusedError);
+    expect((err as ClientRefusedError).message).toContain('items[0]: unknown key orgSlug');
+  });
+
+  it('retries the batch like a read (503 then 200)', async () => {
+    const retrying = new RegistryHttpClient({ apiKey: TEST_API_KEY, retries: 2 });
+    const scope = nock(MOCK_BASE_URL)
+      .post('/sprites/themes').reply(503, { error: { code: 'SERVICE_UNAVAILABLE', message: 'x' } })
+      .post('/sprites/themes').reply(200, { data: { results: [{ status: 404, error: { code: 'NOT_FOUND', message: 'x' } }] } });
+
+    await expect(spritesOps.themes(retrying, [{ name: 'x-agent' }])).resolves.toHaveLength(1);
+    expect(scope.isDone()).toBe(true);
+  });
+
+  it('passes a whole-request refusal through as RegistryApiError with its code', async () => {
+    nock(MOCK_BASE_URL)
+      .post('/sprites/themes')
+      .reply(400, { error: { code: 'VALIDATION_ERROR', message: 'items: bad' } });
+
+    const err = await spritesOps.themes(http, [{ name: 'x-agent' }]).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(RegistryApiError);
+    expect((err as RegistryApiError).statusCode).toBe(400);
+    expect((err as RegistryApiError).code).toBe('VALIDATION_ERROR');
+  });
+
+  it.each([
+    ['not an array', 'nope'],
+    ['a null item', [null]],
+    ['an item without a name', [{}]],
+    ['an item with a null org', [{ name: 'x-agent', org: null }]],
+    // eslint-disable-next-line no-sparse-arrays
+    ['a sparse array (a hole)', [{ name: 'x-agent' }, , { name: 'y-agent' }]],
+  ])('refuses %s from an untyped caller before sending', async (_label, items) => {
+    await expect(spritesOps.themes(http, items as never)).rejects.toBeInstanceOf(ClientRefusedError);
   });
 
   it('refuses an empty list and a list over 100 before sending', async () => {
@@ -242,7 +369,9 @@ describe('sprites.themes', () => {
     const err = await spritesOps.themes(http, [{ name: 'ok-agent' }, { name: 'ok', org: '@acme' }]).catch((e: unknown) => e);
 
     expect(err).toBeInstanceOf(ClientRefusedError);
-    expect((err as ClientRefusedError).message).toContain('items[1]');
+    expect((err as ClientRefusedError).message).toMatch(/^items\[1\]: org must be/);
+    expect((err as ClientRefusedError).details).toMatchObject({ field: 'org', item: 'items[1]' });
+    expect((err as Error).cause).toBeInstanceOf(ClientRefusedError);
   });
 });
 
