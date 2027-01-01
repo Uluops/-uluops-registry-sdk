@@ -96,19 +96,20 @@ describe('sprites.theme', () => {
 
   it.each([
     ['a qualified name in the name argument', '@acme/code-validator', undefined],
-    ['an upper-case name', 'Code-Validator', undefined],
-    ['a name starting with a digit (the registry 400s it)', '1abc', undefined],
-    ['a name over 200 characters', `a${'b'.repeat(200)}`, undefined],
-    ['a version over 50 characters', 'code-validator', { version: `1.2.${'3'.repeat(50)}` }],
+    ['a name with @ (the registry would split it into a version)', 'code-validator@1.0.0', undefined],
+    ['a name with /', 'code/validator', undefined],
+    // Refused by sdk-core's path check, not by sprites.ts: pinned so a change there is seen.
+    ['a name that is a dot segment (..)', '..', undefined],
+    ['a name that is a dot segment (.)', '.', undefined],
+    ['an empty name', '', undefined],
+    ['a name with a lone surrogate', 'code\uD800', undefined],
     ['an org with a lone surrogate', 'code-validator', { org: 'ac\uD800me' }],
-    ['an org with @', 'code-validator', { org: '@acme' }],
     ['an org with /', 'code-validator', { org: 'acme/x' }],
-    ['an org with a space', 'code-validator', { org: 'ac me' }],
     ['an empty org', 'code-validator', { org: '' }],
-    ['a version that is not X.Y.Z', 'code-validator', { version: '1.2' }],
-    ['an org over 100 characters', 'code-validator', { org: 'a'.repeat(101) }],
+    ['a version with /', 'code-validator', { version: '1.0.0/x' }],
     ['a null org (untyped caller)', 'code-validator', { org: null as unknown as string }],
-  ])('refuses %s before sending', async (_label, name, options) => {
+    ['a number as version (untyped caller)', 'code-validator', { version: 1 as unknown as string }],
+  ])('refuses %s before sending (the path would change or break)', async (_label, name, options) => {
     // No interceptor: a request would fail with a network error, not a ClientRefusedError.
     await expect(spritesOps.theme(http, name, options)).rejects.toBeInstanceOf(ClientRefusedError);
   });
@@ -142,8 +143,26 @@ describe('sprites.theme', () => {
     expect(scope.isDone()).toBe(true);
   });
 
+  it.each([
+    ['an upper-case name', 'Code-Validator', undefined, '/definitions/agent/Code-Validator/theme'],
+    ['a name starting with a digit', '1abc', undefined, '/definitions/agent/1abc/theme'],
+    ['a version that is not X.Y.Z', 'code-validator', { version: '1.2' }, '/definitions/agent/code-validator@1.2/theme'],
+    ['an org with a space', 'code-validator', { org: 'ac me' }, '/definitions/agent/@ac%20me/code-validator/theme'],
+    ['an org with @', 'code-validator', { org: '@acme' }, '/definitions/agent/@%40acme/code-validator/theme'],
+  ])('CONTROL (registry judges): sends %s and passes the registry\'s refusal through', async (_label, name, options, path) => {
+    const details = { name: ['Name must be lowercase letters, numbers, and hyphens'] };
+    const scope = nock(MOCK_BASE_URL).get(path).reply(400, { error: { code: 'VALIDATION_ERROR', message: 'Request validation failed', details } });
+
+    const err = await spritesOps.theme(http, name, options).catch((e: unknown) => e);
+
+    expect(scope.isDone()).toBe(true);
+    expect(err).toBeInstanceOf(RegistryApiError);
+    expect((err as RegistryApiError).code).toBe('VALIDATION_ERROR');
+    expect((err as RegistryApiError).details).toEqual(details);
+  });
+
   it('words a refusal of one agent without an item prefix', async () => {
-    const err = await spritesOps.theme(http, 'code-validator', { org: '@acme' }).catch((e: unknown) => e);
+    const err = await spritesOps.theme(http, 'code-validator', { org: 'a/b' }).catch((e: unknown) => e);
 
     expect((err as ClientRefusedError).message).toMatch(/^org must be/);
     expect((err as ClientRefusedError).details).not.toHaveProperty('item');
@@ -398,18 +417,40 @@ describe('sprites.themes', () => {
   it.each([
     ['not an array', 'nope'],
     ['a null item', [null]],
-    ['an item without a name', [{}]],
-    ['an item with a null org', [{ name: 'x-agent', org: null }]],
     // eslint-disable-next-line no-sparse-arrays
     ['a sparse array (a hole)', [{ name: 'x-agent' }, , { name: 'y-agent' }]],
   ])('refuses %s from an untyped caller before sending', async (_label, items) => {
     await expect(spritesOps.themes(http, items as never)).rejects.toBeInstanceOf(ClientRefusedError);
   });
 
-  it('refuses an empty list and a list over 100 before sending', async () => {
-    await expect(spritesOps.themes(http, [])).rejects.toBeInstanceOf(ClientRefusedError);
+  it('answers an empty list with [] and sends no request', async () => {
+    // No interceptor: a request would fail as a network error.
+    await expect(spritesOps.themes(http, [])).resolves.toEqual([]);
+  });
+
+  it('CONTROL (registry judges): sends 101 items and passes the registry\'s 400 through', async () => {
     const many = Array.from({ length: 101 }, (_, i) => ({ name: `agent-${i}` }));
-    await expect(spritesOps.themes(http, many)).rejects.toBeInstanceOf(ClientRefusedError);
+    const scope = nock(MOCK_BASE_URL)
+      .post('/sprites/themes', (body: { items: unknown[] }) => body.items.length === 101)
+      .reply(400, { error: { code: 'VALIDATION_ERROR', message: 'Request validation failed', details: { items: ['Too big'] } } });
+
+    const err = await spritesOps.themes(http, many).catch((e: unknown) => e);
+
+    expect(scope.isDone()).toBe(true);
+    expect((err as RegistryApiError).code).toBe('VALIDATION_ERROR');
+  });
+
+  it('CONTROL (registry judges): sends item values as given, the registry naming a bad one', async () => {
+    const items = [{ name: 'ok-agent' }, { name: '1abc', version: '1.2' }, { name: 'x', org: null as unknown as string }];
+    const details = { 'items.1.name': ['must be lower-case letters, digits and hyphens, starting with a letter'], 'items.1.version': ['must be X.Y.Z or "latest"'] };
+    const scope = nock(MOCK_BASE_URL)
+      .post('/sprites/themes', { items: [{ type: 'agent', name: 'ok-agent' }, { type: 'agent', name: '1abc', version: '1.2' }, { type: 'agent', name: 'x', org: null }] })
+      .reply(400, { error: { code: 'VALIDATION_ERROR', message: 'Request validation failed', details } });
+
+    const err = await spritesOps.themes(http, items).catch((e: unknown) => e);
+
+    expect(scope.isDone()).toBe(true);
+    expect((err as RegistryApiError).details).toEqual(details);
   });
 
   it('accepts exactly 100 items', async () => {
@@ -421,11 +462,12 @@ describe('sprites.themes', () => {
   });
 
   it('refuses a bad item before sending and names its index', async () => {
-    const err = await spritesOps.themes(http, [{ name: 'ok-agent' }, { name: 'ok', org: '@acme' }]).catch((e: unknown) => e);
+    const row = { name: 'ok', orgslug: 'acme' } as unknown as { name: string };
+    const err = await spritesOps.themes(http, [{ name: 'ok-agent' }, row]).catch((e: unknown) => e);
 
     expect(err).toBeInstanceOf(ClientRefusedError);
-    expect((err as ClientRefusedError).message).toMatch(/^items\[1\]: org must be/);
-    expect((err as ClientRefusedError).details).toMatchObject({ field: 'org', item: 'items[1]' });
+    expect((err as ClientRefusedError).message).toMatch(/^items\[1\]: unknown key orgslug/);
+    expect((err as ClientRefusedError).details).toMatchObject({ field: 'orgslug', item: 'items[1]' });
   });
 });
 

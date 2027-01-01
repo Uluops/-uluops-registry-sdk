@@ -63,7 +63,9 @@ export interface PaneThemeOptions {
   /**
    * The org whose agent to read, as a slug without `@` (`acme` for `@acme/name`). Omit it and the
    * bare name means the org that holds the name's claim (its first publisher, followed through a
-   * rehome). The name itself must be bare: `'@acme/x'` is refused.
+   * rehome). The name itself must be bare: `'@acme/x'` is refused. This stays the way to name
+   * another org's agent: once qualified names are accepted, one whose org disagrees with `org`
+   * will be refused. The registry judges the slug.
    */
   org?: string;
   /**
