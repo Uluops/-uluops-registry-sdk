@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`client.sprites.theme(name, { org?, version? })` and `client.sprites.themes(items)`**: a published agent icon as an agent-pane theme file, from the registry API's `GET /definitions/agent/:name/theme` (and its `@org/name` form) and `POST /sprites/themes`, live since 2026-12-30. `org` is the first way this SDK addresses another org's definition: it reaches the `@org/name` route, or the batch item's `org`. Only agents have theme files, so the SDK sends `type: 'agent'` itself. Both are reads and never send `X-Org-Slug`. The batch answers one result per item, in order, a failed item carrying its own error; it takes 1-100 items (`MAX_THEME_BATCH`, exported from `/config`) and refuses anything else before sending. `ulu sprites pull` is the first consumer (sprite studio SS7-2b).
+- Types `PaneThemeFile`, `PaneThemeBinds`, `PaneThemeIconSource`, `PaneThemeOptions`, `PaneThemeItem`, `PaneThemeItemError`, `PaneThemeResult`, and the schemas `paneThemeFileSchema`, `paneThemeResultSchema`, `paneThemeBatchResponseSchema`.
+
+**`outranks` is required.** A theme 200 without it (a registry API from 2026-12-30, before it gained the field the next day) fails as `ResponseValidationError` rather than reading as `[]`, because `[]` tells a client the file replaces no other agent's look. `icon.source` is parsed as a string, so a source the registry adds later does not throw. A batch whose result count differs from its item count also fails as `ResponseValidationError`, since results are matched to items by position.
+
 ### Fixed
 
 - **Docs:** the README gave `'RATE_LIMIT_ERROR'` as an example error `code`, which nothing emits. The registry API sends `RATE_LIMIT_EXCEEDED` and the SDK passes it through; `RATE_LIMITED` is the SDK's own value when a 429 carries no code. Code that compares `error.code` with the old string never matched.

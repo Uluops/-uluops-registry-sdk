@@ -41,6 +41,8 @@ import * as usersOps from './operations/users.js';
 import * as renderOps from './operations/render.js';
 import * as analyticsOps from './operations/analytics.js';
 import * as starsOps from './operations/stars.js';
+import * as spritesOps from './operations/sprites.js';
+import type { PaneThemeFile, PaneThemeItem, PaneThemeOptions, PaneThemeResult } from './types/sprites.js';
 import * as languagesOps from './operations/languages.js';
 
 import type {
@@ -336,6 +338,20 @@ export class RegistryClient {
   };
 
   /**
+   * Pane theme reads: a published agent icon as an agent-pane theme file. Reads only; neither
+   * sends `X-Org-Slug`.
+   */
+  readonly sprites: {
+    /**
+     * One agent's theme file. `org` reads that org's agent (`@org/name`); without it the bare
+     * name means the org that first published it.
+     */
+    theme: (name: string, options?: PaneThemeOptions) => Promise<PaneThemeFile>;
+    /** Up to 100 agents' theme files in one request; one result per item, in order. */
+    themes: (items: readonly PaneThemeItem[]) => Promise<PaneThemeResult[]>;
+  };
+
+  /**
    * Translation operations
    */
   readonly translation: {
@@ -460,6 +476,7 @@ export class RegistryClient {
     this.forks = this.bindForks();
     this.executions = this.bindExecutions();
     this.stars = this.bindStars();
+    this.sprites = this.bindSprites();
     this.translation = this.bindTranslation();
     this.models = this.bindModels();
     this.users = this.bindUsers();
@@ -728,6 +745,13 @@ export class RegistryClient {
       getStatus: (type, name, version) => starsOps.getStatus(this.http, type, name, version),
       star: (type, name, version) => starsOps.star(this.http, type, name, version),
       unstar: (type, name, version) => starsOps.unstar(this.http, type, name, version),
+    };
+  }
+
+  private bindSprites(): RegistryClient['sprites'] {
+    return {
+      theme: (name, options) => spritesOps.theme(this.http, name, options),
+      themes: (items) => spritesOps.themes(this.http, items),
     };
   }
 

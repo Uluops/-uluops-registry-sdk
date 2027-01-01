@@ -15,6 +15,8 @@ export { DEFAULT_TIMEOUT, MAX_TIMEOUT_MS } from './constants.js';
 export { DEFAULT_RETRY_COUNT } from './constants.js';
 /** Maximum YAML size in bytes (150KB) */
 export { MAX_YAML_SIZE } from './constants.js';
+/** Most agents in one `sprites.themes()` call (100) */
+export { MAX_THEME_BATCH } from './constants.js';
 /** API key prefix for format validation ('ulr_') */
 export { API_KEY_PREFIX } from './constants.js';
 /** Environment variable names used by the SDK */

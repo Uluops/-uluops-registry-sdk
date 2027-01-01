@@ -126,6 +126,15 @@ export type { GetLineageOptions } from './operations/analytics.js';
 export type { DefinitionListResponse } from './operations/definitions.js';
 export type { ForkListResponse, ForkEntry } from './operations/forks.js';
 export type {
+  PaneThemeFile,
+  PaneThemeBinds,
+  PaneThemeIconSource,
+  PaneThemeOptions,
+  PaneThemeItem,
+  PaneThemeItemError,
+  PaneThemeResult,
+} from './types/sprites.js';
+export type {
   ModelsListResponse,
   ProvidersListResponse,
   AliasesListResponse,

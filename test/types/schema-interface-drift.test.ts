@@ -10,6 +10,7 @@ import {
   renderResultSchema,
   validationResultSchema,
   definitionListItemSchema,
+  paneThemeFileSchema,
 } from '../../src/types/response-schemas.js';
 import { renderClosureSchema } from '../../src/types/schemas.js';
 import type { RenderResult, RenderStack, RenderClosure, ValidationResult, ValidationFieldError } from '../../src/index.js';
@@ -19,6 +20,7 @@ import type { VersionListItem } from '../../src/types/versions.js';
 import type { RetranslateResult } from '../../src/operations/translation.js';
 import type { ModelCapabilities } from '../../src/types/models.js';
 import type { DefinitionListItem, DefinitionListEpistemicNature } from '../../src/index.js';
+import type { PaneThemeFile } from '../../src/index.js';
 
 /**
  * Drift guard (consumer-validate run #41, dx-validator auto-fail): the Zod
@@ -35,6 +37,12 @@ import type { DefinitionListItem, DefinitionListEpistemicNature } from '../../sr
  * response schema gets a hand-maintained public twin.
  */
 describe('response schema ↔ public type drift guard', () => {
+  it('PaneThemeFile keys match the schema (sprite studio SS7-2b b1)', () => {
+    expectTypeOf<keyof z.infer<typeof paneThemeFileSchema>>().toEqualTypeOf<keyof PaneThemeFile>();
+    expectTypeOf<keyof z.infer<typeof paneThemeFileSchema>['icon']>().toEqualTypeOf<keyof PaneThemeFile['icon']>();
+    expectTypeOf<z.infer<typeof paneThemeFileSchema>['outranks']>().toEqualTypeOf<PaneThemeFile['outranks']>();
+  });
+
   it('DefinitionListItem.epistemicNature matches the schema (0.65.0, registry-api include=epistemicNature)', () => {
     expectTypeOf<NonNullable<z.infer<typeof definitionListItemSchema>['epistemicNature']>>().toEqualTypeOf<DefinitionListEpistemicNature>();
     expectTypeOf<'epistemicNature'>().toMatchTypeOf<keyof DefinitionListItem>();

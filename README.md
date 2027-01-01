@@ -87,6 +87,7 @@ function createBrowserClient(sessionToken: string): RegistryClient {
   - [Forks (client.forks)](#forks-clientforks)
   - [Executions (client.executions)](#executions-clientexecutions)
   - [Stars (client.stars)](#stars-clientstars)
+  - [Sprites (client.sprites)](#sprites-clientsprites)
   - [Translation (client.translation)](#translation-clienttranslation)
   - [Models (client.models)](#models-clientmodels)
   - [Languages (client.languages)](#languages-clientlanguages)
@@ -112,7 +113,7 @@ function createBrowserClient(sessionToken: string): RegistryClient {
 
 ## Features
 
-- **Full API Coverage**: Access all registry endpoints across 13 operation domains
+- **Full API Coverage**: Access all registry endpoints across 14 operation domains
 - **Browser Compatible**: Constructor is browser-safe — use in Next.js, React, or any browser bundler
 - **Type-Safe**: Complete TypeScript definitions for API operations with Zod runtime validation
 - **Authentication**: API key (preferred), JWT session, or a [delegation root](#delegation-root-remote-mcp-host) for the remote MCP host
@@ -954,6 +955,44 @@ console.log(result.starCount); // 42
 
 ---
 
+### Sprites (`client.sprites`)
+
+A published agent icon as an [agent-pane](https://www.npmjs.com/package/@uluops/agent-pane-theme) theme file. Only an agent has one. Both methods are reads: they work signed out for public agents, and neither sends `X-Org-Slug`. A bare name means the org that first published it; pass `org` (a slug, without `@`) to read another org's agent, which reaches the `@org/name` route.
+
+#### `theme(name, options?)`
+
+One agent's theme file. `options.org` and `options.version` (`X.Y.Z`; `'latest'` is the same as omitting it) are optional.
+
+```typescript
+const file = await client.sprites.theme('aristotle-analyst');
+console.log(file.fileName);   // 'aristotle.theme.json'
+console.log(file.binds);      // { profile: 'aristotle' }: every agent of the thinker
+console.log(file.outranks);   // []: replaces no other agent's built-in look
+
+const theirs = await client.sprites.theme('code-validator', { org: 'acme' }); // @acme/code-validator
+```
+
+`content` is the exact file text: write those bytes. `outranks` names the agents whose built-in pane look the file replaces beyond its own purpose, so warn on any non-empty list. The registry computes it from the platform agents a signed-out visitor can see, so `[]` can still miss one that is private there. `notes` names each colour the theme format could not draw. Build a file name from the `theme_id` inside `content` and check it before writing; do not take `fileName` on trust.
+
+Refusals arrive as `RegistryApiError`: 404 (not found, or `NO_ICON` for an agent with only the plain body), 409 `AMBIGUOUS_NAME`, 422 `ICON_GRID`, and 422 `THEME_INVALID` with `details.problems` and `details.notes`.
+
+#### `themes(items)`
+
+Up to 100 agents (`MAX_THEME_BATCH`) in one request, each `{ name, org?, version? }`. One result per item, in order; a failed item carries its error and does not fail the others. A longer or empty list is refused before sending (`ClientRefusedError`); split it yourself.
+
+```typescript
+const results = await client.sprites.themes([
+  { name: 'aristotle-analyst' },
+  { name: 'code-validator', org: 'acme' },
+]);
+for (const r of results) {
+  if ('theme' in r) console.log(r.theme.fileName);
+  else console.log(r.status, r.error.code); // e.g. 404 'NO_ICON'
+}
+```
+
+---
+
 ### Translation (`client.translation`)
 
 Manage definition translation between schema versions.
@@ -1434,7 +1473,8 @@ configured org's `x`. Until those coincide, read your org's copy through the exp
 `RegistryHttpClient` with a per-call header (`http.request('GET', path, undefined, { headers:
 { 'X-Org-Slug': 'my-org' } })`). Qualified `@org/name` arguments to the `RegistryClient` methods
 arrive with qualified addressing; passing one today raises a `ClientRefusedError`
-that says so.
+that says so. The [sprite theme reads](#sprites-clientsprites) are the exception that
+takes an org today, as a separate `org` option rather than in the name.
 
 Create a `.env` file in your project:
 
@@ -1449,6 +1489,7 @@ The `/config` sub-path exports constants for pre-flight checks, debugging, and d
 ```typescript
 import {
   MAX_YAML_SIZE,
+  MAX_THEME_BATCH,
   SDK_VERSION,
   USER_AGENT,
   HTTP_STATUS,

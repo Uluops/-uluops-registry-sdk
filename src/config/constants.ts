@@ -57,6 +57,12 @@ export const DEFAULT_AUTH_BASE_URL =
 export const MAX_YAML_SIZE = 153600;
 
 /**
+ * Most agents in one `sprites.themes()` call: the registry's `POST /sprites/themes` limit. The SDK
+ * refuses a longer list before sending; split it yourself.
+ */
+export const MAX_THEME_BATCH = 100;
+
+/**
  * Environment variable names
  */
 export const ENV_VARS = {

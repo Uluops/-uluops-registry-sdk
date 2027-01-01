@@ -13,6 +13,7 @@ export * from './forks.js';
 export * from './models.js';
 export * from './users.js';
 export * from './responses.js';
+export * from './sprites.js';
 
 export * from './analytics.js';
 

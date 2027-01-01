@@ -1247,3 +1247,34 @@ export type RenderValidation = z.infer<typeof renderValidationSchema>;
 export type PreviewPublish = z.infer<typeof previewPublishSchema>;
 /** One dependency finding in {@link PreviewPublish}. */
 export type DependencyFinding = z.infer<typeof dependencyFindingSchema>;
+
+// ── Pane theme files (registry API 2026-12-30; `outranks` 2026-12-31) ──────────────────────────
+
+/**
+ * One pane theme file (`GET /definitions/agent/:name/theme`, each 200 item of `POST /sprites/themes`).
+ * `outranks` is required: a file whose outranks is unknown must not read as `[]`, which a client
+ * takes as "replaces nothing else" (ADR-002). `icon.source` is registry-owned and parsed as a string.
+ */
+export const paneThemeFileSchema = z.object({
+  themeId: z.string(),
+  fileName: z.string(),
+  binds: z.union([z.object({ name: z.string() }), z.object({ profile: z.string() })]),
+  icon: z.object({ source: z.string(), spriteId: z.string(), version: z.number().int() }),
+  startedFrom: z.string().nullable(),
+  org: z.object({ slug: z.string(), platform: z.boolean() }),
+  notes: z.array(z.object({ at: z.string(), detail: z.string() })),
+  outranks: z.array(z.string()),
+  content: z.string(),
+});
+
+/** One result of `POST /sprites/themes`: a 200 carries a theme, anything else its error. */
+export const paneThemeResultSchema = z.union([
+  z.object({ status: z.literal(200), theme: paneThemeFileSchema }),
+  z.object({
+    status: z.number().int().refine((s) => s !== 200, 'a 200 result carries a theme'),
+    error: z.object({ code: z.string(), message: z.string(), details: z.unknown().optional() }),
+  }),
+]);
+
+/** `POST /sprites/themes`'s payload. */
+export const paneThemeBatchResponseSchema = z.object({ results: z.array(paneThemeResultSchema) });
