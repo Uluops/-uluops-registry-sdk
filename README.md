@@ -957,28 +957,28 @@ console.log(result.starCount); // 42
 
 ### Sprites (`client.sprites`)
 
-A published agent icon as an [agent-pane](https://www.npmjs.com/package/@uluops/agent-pane-theme) theme file. Only an agent has one. Both methods are reads: they work signed out for public agents, and neither sends `X-Org-Slug`. A bare name means the org that first published it; pass `org` (a slug, without `@`) to read another org's agent, which reaches the `@org/name` route.
+A published agent icon as an [agent-pane](https://www.npmjs.com/package/@uluops/agent-pane-theme) theme file. Only an agent has one. Both methods are reads: they work signed out for public agents, and neither sends `X-Org-Slug`. A bare name means the org that holds the name's claim (its first publisher, followed through a rehome); pass `org` (a slug, without `@`) to read another org's agent, which reaches the `@org/name` route. An option or item key other than those listed is refused before sending, inherited keys included: a mistyped `orgSlug` would otherwise be dropped and read the bare name's agent, which can be another org's.
 
 #### `theme(name, options?)`
 
-One agent's theme file. `options.org` and `options.version` are optional. `version` is `X.Y.Z` or `'latest'`, and `'latest'` is not the same as omitting it: it reads the public head (newest published, else newest deprecated, never archived), while an omitted version reads the definition's head, which can be an archived version when nothing published or deprecated is newer. `name` follows the registry's rule: lower-case letters, digits and hyphens, starting with a letter, at most 200 characters.
+One agent's theme file. `options.org` and `options.version` are optional. **`version` does not pin the file.** The registry binds an icon to the lineage, so the file's thinker, agent type and icon come from the lineage's published head whatever version is named (the registry's SP22): `{ version: '1.0.0' }` returns today's file, as long as 1.0.0 exists and you can see it. A version decides only which row must exist. `'latest'` asks for the public head (newest published, else newest deprecated, never archived), an omitted version for the head, which can be archived; the two answer differently only for an agent whose every version is archived (200 without a version, 404 with `'latest'`). `name` follows the registry's rule: lower-case letters, digits and hyphens, starting with a letter, at most 200 characters.
 
 ```typescript
 const file = await client.sprites.theme('aristotle-analyst');
 console.log(file.fileName);   // 'aristotle.theme.json'
-console.log(file.binds);      // { profile: 'aristotle' }: every agent of the thinker
+console.log(file.binds);      // { profile: 'aristotle' }: the thinker's agents, where no file binds one by name
 console.log(file.outranks);   // []: replaces no other agent's built-in look
 
 const theirs = await client.sprites.theme('code-validator', { org: 'acme' }); // @acme/code-validator
 ```
 
-`content` is the exact file text: write those bytes. `outranks` names the agents whose built-in pane look the file replaces beyond its own purpose, so warn on any non-empty list. It is the registry's estimate, in both directions: it is computed from the platform agents a signed-out visitor can see, so `[]` can still miss one that is private there; and it can overstate, since an agent already held in the folder by its own name-bound file keeps that look, and a pane already running keeps what it loaded until it restarts. `notes` names each colour the theme format could not draw. Build a file name from the `theme_id` inside `content` and check it before writing; do not take `fileName` on trust.
+`content` is the exact file text: write those bytes. `outranks` names the agents whose built-in pane look the file replaces beyond its own purpose, so warn on any non-empty list. It is the registry's estimate, in both directions: it is computed from the platform agents a signed-out visitor can see, so `[]` can still miss one that is private there; and it can overstate, since an agent already held in the folder by its own name-bound file keeps that look, and a pane already running keeps what it loaded until it restarts. `notes` names each colour the theme format could not draw. `binds` is what the pane matches; `icon.source` only says where the icon came from, so an agent's own file (`binds: { name }`) can carry a thinker's icon (`source: 'profile'`). Build a file name from the `theme_id` inside `content` and check it before writing; do not take `fileName` on trust. A thinker's `theme_id` can be `<key>.thinker` when a platform agent carries the thinker's name, and that can change as agents are published.
 
-Refusals arrive as `RegistryApiError`: 404 (not found, or `NO_ICON` for an agent with only the plain body), 409 `AMBIGUOUS_NAME`, 422 `ICON_GRID`, 422 `THEME_INVALID` with `details.problems` and `details.notes`, and 500 `INTERNAL_ERROR` for an icon that cannot be made a file.
+Refusals arrive as `RegistryApiError`: 404 (not found, or `NO_ICON` for an agent with only the plain body), 409 `AMBIGUOUS_NAME`, 422 `ICON_GRID`, 422 `THEME_INVALID` with `details.problems` and `details.notes`, and 500 `INTERNAL_ERROR` for an icon that cannot be made a file. A 200 whose shape drifted (no `outranks`) is a `ResponseValidationError`. Check `code` before the status: `NO_ICON` is a 404, and sdk-core's `NotFoundError` appends " not found" to its message.
 
 #### `themes(items)`
 
-Up to 100 agents (`MAX_THEME_BATCH`) in one request, each `{ name, org?, version? }` with the rules above. One result per item, in order; a failed item (any of the refusals above) carries its error and does not fail the others. A longer or empty list, or an item with any other key (a mistyped `orgSlug` would otherwise read the bare name's agent), is refused before sending (`ClientRefusedError`, naming `items[i]`); split a long list yourself. It is a POST but a read, so it is retried as a GET is.
+Up to 100 agents (`MAX_THEME_BATCH`) in one request, each `{ name, org?, version? }` with the rules above. One result per item, in order; an item the registry refused (any of the refusals above) carries its error as data (`{ status, error: { code, message, details? } }`, not a thrown class) and does not fail the others. Its `message` and every string in `details` have control characters stripped and sensitive keys redacted, so they are safe to print. What fails the whole call: a malformed item, refused before sending (`ClientRefusedError`, naming `items[i]`; the registry would 400 the whole batch for it anyway), a longer or empty list (split a long list yourself), a refusal of the whole request, and a response that drifted (`ResponseValidationError`, naming `results.i` and the field). It is a POST but a read, so it is retried as a GET is.
 
 ```typescript
 const results = await client.sprites.themes([
@@ -1208,7 +1208,7 @@ Get rendered definition output.
 
 #### `get(type, name, version, options?)`
 
-Get the fully rendered/resolved definition. Pass `"latest"` as the version to resolve to the most recent published version. `render.get` and the [sprite theme reads](#sprites-clientsprites) accept the literal `"latest"`; other calls (`definitions.get`, `stars`, …) take the latest version when you omit the argument and refuse `"latest"` with `ClientRefusedError`.
+Get the fully rendered/resolved definition. `render.get` accepts the literal `"latest"` and sends no version for it, so the registry reads the definition's head: the published head, else the newest deprecated or archived version. Other calls (`definitions.get`, `stars`, …) read the same head when you omit the argument and refuse `"latest"` with `ClientRefusedError`. The [sprite theme reads](#sprites-clientsprites) differ: they send `"latest"`, which the registry reads as the public head (never archived).
 
 ```typescript
 // Get latest published version
@@ -1632,7 +1632,7 @@ async function recoverLifecycle(client: RegistryClient): Promise<void> {
 
 ### Automatic Retries
 
-The SDK automatically retries GET requests on transient errors (502, 503, 504, 429, and `NetworkError`: DNS failures, connection resets, ECONNREFUSED) with exponential backoff and jitter. Idempotent mutations (publish, deprecate, archive, record execution, star/unstar) are also retried automatically. Non-idempotent mutations (create, update, delete) are **not** retried by default to prevent duplicate side effects.
+The SDK automatically retries GET requests on transient errors (502, 503, 504, 429, and `NetworkError`: DNS failures, connection resets, ECONNREFUSED) with exponential backoff and jitter. Idempotent mutations (publish, deprecate, archive, record execution, star/unstar) are also retried automatically, and so is `sprites.themes`, a POST that only reads. Non-idempotent mutations (create, update, delete) are **not** retried by default to prevent duplicate side effects.
 
 ```typescript
 const client = new RegistryClient({

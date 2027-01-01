@@ -1267,14 +1267,25 @@ export const paneThemeFileSchema = z.object({
   content: z.string(),
 });
 
+/** A 200 result of `POST /sprites/themes`: it carries a theme. */
+export const paneThemeOkItemSchema = z.object({ status: z.literal(200), theme: paneThemeFileSchema });
+
+/** Any other result of `POST /sprites/themes`: it carries its error. */
+export const paneThemeErrorItemSchema = z.object({
+  status: z.number().int().refine((s) => s !== 200, 'a 200 result carries a theme'),
+  error: z.object({ code: z.string(), message: z.string(), details: z.unknown().optional() }),
+});
+
 /** One result of `POST /sprites/themes`: a 200 carries a theme, anything else its error. */
-export const paneThemeResultSchema = z.union([
-  z.object({ status: z.literal(200), theme: paneThemeFileSchema }),
-  z.object({
-    status: z.number().int().refine((s) => s !== 200, 'a 200 result carries a theme'),
-    error: z.object({ code: z.string(), message: z.string(), details: z.unknown().optional() }),
-  }),
-]);
+export const paneThemeResultSchema = z.union([paneThemeOkItemSchema, paneThemeErrorItemSchema]);
 
 /** `POST /sprites/themes`'s payload. */
 export const paneThemeBatchResponseSchema = z.object({ results: z.array(paneThemeResultSchema) });
+
+/**
+ * The batch's outer shape only: each result as an object with an integer `status`. The operation
+ * then checks each result against the shape its status selects, so drift names its item and field.
+ */
+export const paneThemeBatchShapeSchema = z.object({
+  results: z.array(z.object({ status: z.number().int() }).passthrough()),
+});

@@ -10,12 +10,20 @@
  */
 export type PaneThemeIconSource = 'definition' | 'profile' | 'platform_profile' | 'archetype' | (string & {});
 
-/** What the file binds in the pane: one agent by name, or every agent of a thinker profile. */
+/**
+ * What the file binds in the pane: one agent by name, or a thinker profile's agents (those no file
+ * binds by name). This, not `icon.source`, is what the pane matches: an agent's own file can carry
+ * a thinker's icon.
+ */
 export type PaneThemeBinds = { name: string } | { profile: string };
 
 /** One theme file, as the registry serves it. */
 export interface PaneThemeFile {
-  /** The file's `theme_id`: the bound name or thinker key, never the starting theme's. */
+  /**
+   * The file's `theme_id`: the bound name or thinker key, never the starting theme's. A thinker's id
+   * is `<key>.thinker` when a platform agent a visitor can see carries the thinker's name, so it can
+   * change as agents are published.
+   */
   themeId: string;
   /**
    * The name the registry suggests for the file. A client writing to disk should build the name
@@ -54,14 +62,16 @@ export interface PaneThemeFile {
 export interface PaneThemeOptions {
   /**
    * The org whose agent to read, as a slug without `@` (`acme` for `@acme/name`). Omit it and the
-   * bare name means the org that first published it. The name itself must be bare: `'@acme/x'` is
-   * refused.
+   * bare name means the org that holds the name's claim (its first publisher, followed through a
+   * rehome). The name itself must be bare: `'@acme/x'` is refused.
    */
   org?: string;
   /**
-   * `X.Y.Z`, or `'latest'`: the public head (newest published, else newest deprecated, never
-   * archived). Omitted: the definition's head, which can be an archived version when nothing
-   * published or deprecated is newer.
+   * Which version must exist and be visible. It does not pin the file: the registry draws the file
+   * from the lineage (its published head and the icon's current version) whatever version is named,
+   * so `'1.0.0'` returns today's file. `'latest'` requires the public head (newest published, else
+   * newest deprecated, never archived); omitted requires the head, which can be archived. The two
+   * differ only for an agent whose every version is archived.
    */
   version?: string;
 }

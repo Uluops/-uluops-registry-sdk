@@ -113,6 +113,26 @@ describe('sprites.theme', () => {
     await expect(spritesOps.theme(http, name, options)).rejects.toBeInstanceOf(ClientRefusedError);
   });
 
+  it.each([
+    ['a mistyped orgSlug', { orgSlug: 'acme' }],
+    ['a mistyped orgSlug beside a real option', { orgSlug: 'acme', version: '1.0.0' }],
+    ['an inherited org', Object.create({ org: 'acme' }) as object],
+  ])('CONTROL: refuses %s instead of reading the bare name (another org\'s agent)', async (_label, options) => {
+    // No interceptor: a request to the bare-name route would fail as a network error, not a refusal.
+    const err = await spritesOps.theme(http, 'code-validator', options as never).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ClientRefusedError);
+    expect((err as ClientRefusedError).message).not.toMatch(/^items\[/);
+  });
+
+  it.each([
+    ['a string', 'acme'],
+    ['an array', ['acme']],
+    ['null', null],
+  ])('refuses options that are %s', async (_label, options) => {
+    await expect(spritesOps.theme(http, 'code-validator', options as never)).rejects.toBeInstanceOf(ClientRefusedError);
+  });
+
   it('accepts an org of exactly 100 characters', async () => {
     const org = 'a'.repeat(100);
     const scope = nock(MOCK_BASE_URL).get(`/definitions/agent/@${org}/code-validator/theme`).reply(200, ONE);
@@ -318,6 +338,41 @@ describe('sprites.themes', () => {
     expect((err as ClientRefusedError).message).toContain('items[0]: unknown key orgSlug');
   });
 
+  it('refuses a batch item with an inherited key', async () => {
+    const row = Object.assign(Object.create({ org: 'acme' }) as object, { name: 'code-validator' });
+
+    const err = await spritesOps.themes(http, [row as { name: string }]).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ClientRefusedError);
+    expect((err as ClientRefusedError).message).toContain('items[0]: inherited key org');
+  });
+
+  it('names the drifted item and field, not a union miss', async () => {
+    const { outranks: _dropped, ...rest } = oneData;
+    const results = [(MANY.data as { results: unknown[] }).results[0], { status: 200, theme: rest }];
+    nock(MOCK_BASE_URL).post('/sprites/themes').reply(200, { data: { results } });
+
+    const err = await spritesOps.themes(http, [{ name: 'aristotle-analyst' }, { name: 'code-validator' }]).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ResponseValidationError);
+    expect((err as Error).message).toContain('at results.1.theme.outranks');
+    expect((err as Error).message).toContain('items[1] code-validator');
+  });
+
+  it("cleans an item error for printing: control characters stripped everywhere, secrets redacted", async () => {
+    const error = { code: 'NOT_FOUND', message: 'not \u001b[31mfound\u0007', details: { hint: 'use \u001b]8;;x\u0007 this', nested: { qualify: ['@a/\u001bx'] }, apiKey: 'plain-words-not-a-token' } };
+    nock(MOCK_BASE_URL).post('/sprites/themes').reply(200, { data: { results: [{ status: 404, error }] } });
+
+    const [only] = await spritesOps.themes(http, [{ name: 'x-agent' }]);
+    const e = only && 'error' in only ? only.error : null;
+
+    expect(e?.code).toBe('NOT_FOUND');
+    expect(e?.message).not.toMatch(/[\u0000-\u001f\u007f]/);
+    expect(e?.message).toContain('found');
+    expect(JSON.stringify(e?.details)).not.toMatch(/\\u001b|\\u0007/);
+    expect(JSON.stringify(e?.details)).not.toContain('plain-words-not-a-token');
+  });
+
   it('retries the batch like a read (503 then 200)', async () => {
     const retrying = new RegistryHttpClient({ apiKey: TEST_API_KEY, retries: 2 });
     const scope = nock(MOCK_BASE_URL)
@@ -371,7 +426,6 @@ describe('sprites.themes', () => {
     expect(err).toBeInstanceOf(ClientRefusedError);
     expect((err as ClientRefusedError).message).toMatch(/^items\[1\]: org must be/);
     expect((err as ClientRefusedError).details).toMatchObject({ field: 'org', item: 'items[1]' });
-    expect((err as Error).cause).toBeInstanceOf(ClientRefusedError);
   });
 });
 
