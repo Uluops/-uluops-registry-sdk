@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.70.0] - 2027-01-01
+
 ### Added
 
 - **`client.sprites.theme(name, { org?, version? })` and `client.sprites.themes(items)`**: a published agent icon as an agent-pane theme file, from the registry API's `GET /definitions/agent/:name/theme` (and its `@org/name` form) and `POST /sprites/themes`, live since 2026-12-30. `org` is the first `RegistryClient` method option that addresses another org's definition: it reaches the `@org/name` route, or the batch item's `org`. It is not the `X-Org-Slug` header, which scopes a member's reads and is refused from a non-member, and neither read sends that header. Only agents have theme files, so the SDK sends `type: 'agent'` itself. Both are reads and never send `X-Org-Slug`. The batch answers one result per item, in order, an item the registry refused carrying its own error as data, with control characters stripped from its message and details and sensitive keys redacted; it sends up to the registry's 100 items (`MAX_THEME_BATCH`, exported from `/config`, so a caller can split a longer list), and an empty list answers `[]` with no request. `ulu sprites pull` is the first consumer (sprite studio SS7-2b).
